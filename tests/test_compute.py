@@ -315,3 +315,44 @@ def test_ik_llama_moe_hybrid_cpu_moe_and_ubatch() -> None:
     assert "-ub" in cmd and "256" in cmd
     assert "--moe-cache-mib" in cmd and "1024" in cmd
     assert "--moe-cache-cpu-share" in cmd and "0.75" in cmd
+
+
+def test_ik_llama_opencl_moe_omits_moe_cache_mib_keeps_cpu_moe() -> None:
+    from types import SimpleNamespace
+
+    profile = simulate_profile(16, StorageClass.SATA_SSD, channels=2, os_name="windows")
+    adapter = IkLlamaAdapter()
+    dispatch = SimpleNamespace(gpu_layers=99)
+    residency = SimpleNamespace(
+        use_mlock=False,
+        cpu_moe=True,
+        n_cpu_moe=None,
+        ubatch_size=256,
+        moe_cache_mib=1024,
+        moe_cache_cpu_share=0.75,
+    )
+
+    ocl_spec = BackendLaunchSpec(
+        model_id="olmoe-1b-7b-q4",
+        model_path=Path("/models/olmoe.gguf"),
+        binary_path="C:/x/ik_llama_opencl_adreno/llama-server.exe",
+        ctx_tokens=4096,
+        kv_quant="f16",
+        is_moe=True,
+    )
+    ocl_cmd, _ = adapter.build_server_cmd(ocl_spec, profile, dispatch, residency)
+    assert "--cpu-moe" in ocl_cmd
+    assert "--moe-cache-mib" not in ocl_cmd
+    assert "--moe-cache-cpu-share" not in ocl_cmd
+
+    vk_spec = BackendLaunchSpec(
+        model_id="olmoe-1b-7b-q4",
+        model_path=Path("/models/olmoe.gguf"),
+        binary_path="C:/x/ik_llama_vulkan/llama-server.exe",
+        ctx_tokens=4096,
+        kv_quant="q8_0",
+        is_moe=True,
+    )
+    vk_cmd, _ = adapter.build_server_cmd(vk_spec, profile, dispatch, residency)
+    assert "--cpu-moe" in vk_cmd
+    assert "--moe-cache-mib" in vk_cmd

@@ -113,7 +113,8 @@ class IkLlamaAdapter(BackendAdapter):
         if getattr(residency, "ubatch_size", None) is not None:
             args.extend(["-ub", str(residency.ubatch_size)])
 
-        if residency.moe_cache_mib is not None:
+        is_opencl = bool(spec.binary_path and "opencl" in Path(spec.binary_path).as_posix().lower())
+        if residency.moe_cache_mib is not None and not is_opencl:
             args.extend(["--moe-cache-mib", str(residency.moe_cache_mib)])
             if residency.moe_cache_cpu_share is not None:
                 args.extend(["--moe-cache-cpu-share", str(residency.moe_cache_cpu_share)])
