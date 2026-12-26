@@ -37,6 +37,8 @@ def test_ik_llama_explicit_fa_on_and_distinct_chat_cli() -> None:
     cli_cmd, _ = adapter.build_chat_cmd(spec, profile, dispatch, residency)
     assert srv_cmd[srv_cmd.index("-fa") + 1] == "on"
     assert srv_cmd[srv_cmd.index("-np") + 1] == "1"
+    assert "--cache-prompt" in srv_cmd
+    assert srv_cmd[srv_cmd.index("-cram") + 1] == "512"
     assert "--no-repack" in srv_cmd
     assert "llama-server" in srv_cmd[0]
     assert "llama-cli" in cli_cmd[0]

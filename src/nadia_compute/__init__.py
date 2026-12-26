@@ -16,6 +16,7 @@ from nadia_compute.adapters.qnn import (
     format_qnn_messages,
     is_qnn_runtime_ready,
     run_qnn_prompt,
+    stream_qnn_prompt,
     verify_qnn_htp_ep,
 )
 from nadia_compute.manager import BackendManager
@@ -46,5 +47,6 @@ __all__ = [
     "format_qnn_messages",
     "is_qnn_runtime_ready",
     "run_qnn_prompt",
+    "stream_qnn_prompt",
     "verify_qnn_htp_ep",
 ]

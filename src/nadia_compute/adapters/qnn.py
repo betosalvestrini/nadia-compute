@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -203,15 +204,15 @@ def get_or_load_qnn_model(model_dir: Path) -> tuple[Any, Any, int, int, float, b
     return model, tokenizer, max_ctx, win_size, load_s, False
 
 
-def run_qnn_prompt(
+def stream_qnn_prompt(
     model_dir: Path,
     prompt: str | None = None,
     max_tokens: int = 128,
     system_prompt: str | None = None,
     messages: list[dict[str, Any]] | None = None,
     do_sample: bool = False,
-) -> dict[str, Any]:
-    """Execute a single- or multi-turn prompt on an ONNX/QNN model directory."""
+) -> Iterator[dict[str, Any]]:
+    """Stream token deltas from an ONNX/QNN model directory, ending with a 'done' event."""
     import onnxruntime_genai as og
 
     model, tokenizer, max_ctx, win_size, load_s, cached = get_or_load_qnn_model(Path(model_dir))
@@ -229,7 +230,6 @@ def run_qnn_prompt(
 
     input_tokens = tokenizer.encode(full_prompt)
     prompt_len = len(input_tokens)
-    # QNN sliding-window context binaries pad short prompts up to `window_size` (e.g. 128).
     effective_prompt = max(prompt_len, win_size) if win_size > 0 else prompt_len
     target_max_len = min(effective_prompt + max_tokens, max_ctx)
 
@@ -241,33 +241,65 @@ def run_qnn_prompt(
     generator.append_tokens(input_tokens)
     t_first = time.perf_counter()
     prompt_elapsed = max(t_first - t0, 1e-6)
+    ttft_ms: float | None = None
 
     out_tokens: list[int] = []
     stream = tokenizer.create_stream()
     chunks: list[str] = []
     while not generator.is_done() and len(out_tokens) < max_tokens:
         generator.generate_next_token()
+        if ttft_ms is None:
+            ttft_ms = round((time.perf_counter() - t0) * 1000, 1)
         tok = int(generator.get_next_tokens()[0])
         out_tokens.append(tok)
-        chunks.append(stream.decode(tok))
+        delta = stream.decode(tok)
+        chunks.append(delta)
+        if delta:
+            yield {"event": "token", "delta": delta}
 
     t_end = time.perf_counter()
     decode_elapsed = max(t_end - t_first, 1e-6)
     rss_gb = round(psutil.Process(os.getpid()).memory_info().rss / (1024**3), 3)
-
-    return {
-        "text": "".join(chunks).strip(),
-        "prompt_tokens": prompt_len,
-        "completion_tokens": len(out_tokens),
-        "load_s": round(load_s, 2),
-        "cached": cached,
-        "template": template,
-        "max_ctx": max_ctx,
-        "prompt_tok_s": round(prompt_len / prompt_elapsed, 2),
-        "decode_tok_s": round(len(out_tokens) / decode_elapsed, 2),
-        "device": "npu_qnn_htp",
-        "rss_gb": rss_gb,
+    yield {
+        "event": "done",
+        "metrics": {
+            "text": "".join(chunks).strip(),
+            "prompt_tokens": prompt_len,
+            "completion_tokens": len(out_tokens),
+            "load_s": round(load_s, 2),
+            "cached": cached,
+            "template": template,
+            "max_ctx": max_ctx,
+            "ttft_ms": ttft_ms if ttft_ms is not None else round(prompt_elapsed * 1000, 1),
+            "prompt_tok_s": round(prompt_len / prompt_elapsed, 2),
+            "decode_tok_s": round(len(out_tokens) / decode_elapsed, 2),
+            "device": "npu_qnn_htp",
+            "rss_gb": rss_gb,
+        },
     }
+
+
+def run_qnn_prompt(
+    model_dir: Path,
+    prompt: str | None = None,
+    max_tokens: int = 128,
+    system_prompt: str | None = None,
+    messages: list[dict[str, Any]] | None = None,
+    do_sample: bool = False,
+) -> dict[str, Any]:
+    """Execute a single- or multi-turn prompt on an ONNX/QNN model directory."""
+    final_metrics: dict[str, Any] = {}
+    for ev in stream_qnn_prompt(
+        model_dir=model_dir,
+        prompt=prompt,
+        max_tokens=max_tokens,
+        system_prompt=system_prompt,
+        messages=messages,
+        do_sample=do_sample,
+    ):
+        if ev["event"] == "done":
+            final_metrics = ev["metrics"]
+    return final_metrics
 
 
 class QnnNpuAdapter(BackendAdapter):
