@@ -1,0 +1,147 @@
+"""ik_llama.cpp / llama.cpp backend adapter with explicit -fa on and honest flags."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from nadia_memory import ResidencyPlan
+from nadia_profiler import AcceleratorKind, HardwareProfile
+from nadia_router import DispatchDecision
+
+from nadia_compute.adapters.base import BackendAdapter, BackendCapabilities, BackendLaunchSpec
+
+
+class IkLlamaAdapter(BackendAdapter):
+    """Adapter for llama.cpp and ik_llama.cpp GGUF runtimes."""
+
+    name = "ik_llama"
+    upstream_repo = "https://github.com/ikawrakow/ik_llama.cpp"
+    server_binary_names = ("ik-llama-server", "llama-server")
+    cli_binary_names = ("ik-llama-cli", "llama-cli")
+    description = (
+        "Primary generic GGUF runtime (llama.cpp / ik_llama.cpp compatible) with "
+        "Flash Attention, quantized KV, mmap residency, and optional Vulkan/SYCL GPU layers."
+    )
+    build_requires = ("git", "cmake")
+    capabilities = BackendCapabilities(
+        supports_gguf=True,
+        supports_ternary=False,
+        supports_gpu_layers=True,
+        supports_npu_prefill=False,
+        supports_moe_gpu_cache=True,
+        supports_openai_server=True,
+        supports_prebuilt_download=True,
+    )
+
+    def build_commands(
+        self,
+        profile: HardwareProfile,
+        source_dir: Path,
+    ) -> list[list[str]]:
+        build_dir = source_dir / "build"
+        configure = [
+            "cmake",
+            "-S",
+            str(source_dir),
+            "-B",
+            str(build_dir),
+            "-DGGML_NATIVE=ON",
+        ]
+        if profile.simd.avx512f:
+            configure.append("-DHAVE_FANCY_SIMD=ON")
+            configure.append("-DGGML_AVX512=ON")
+
+        kinds = {acc.kind for acc in profile.accelerators}
+        if AcceleratorKind.VULKAN_IGPU in kinds or AcceleratorKind.DISCRETE_GPU in kinds:
+            configure.append("-DGGML_VULKAN=ON")
+        elif AcceleratorKind.INTEL_SYCL in kinds:
+            configure.append("-DGGML_SYCL=ON")
+
+        build = [
+            "cmake",
+            "--build",
+            str(build_dir),
+            "--config",
+            "Release",
+            "-j",
+            str(max(profile.physical_cores, 1)),
+        ]
+        return [configure, build]
+
+    def _common_args(
+        self,
+        spec: BackendLaunchSpec,
+        profile: HardwareProfile,
+        dispatch: DispatchDecision,
+        residency: ResidencyPlan,
+    ) -> list[str]:
+        args = [
+            "-m",
+            str(spec.model_path),
+            "-t",
+            str(max(profile.physical_cores, 1)),
+            "-c",
+            str(spec.ctx_tokens),
+            "-fa",
+            "on",
+            "-ctk",
+            spec.kv_quant,
+            "-ctv",
+            spec.kv_quant,
+            "-ngl",
+            str(dispatch.gpu_layers),
+        ]
+        if residency.use_mlock:
+            args.append("--mlock")
+
+        if residency.moe_cache_mib is not None:
+            args.extend(["--moe-cache-mib", str(residency.moe_cache_mib)])
+            if residency.moe_cache_cpu_share is not None:
+                args.extend(["--moe-cache-cpu-share", str(residency.moe_cache_cpu_share)])
+
+        if spec.supports_thinking_toggle and spec.thinking_disabled:
+            args.extend(["--reasoning-budget", "0"])
+        return args
+
+    def _env(self) -> dict[str, str]:
+        return {
+            "OMP_PROC_BIND": "spread",
+            "OMP_WAIT_POLICY": "ACTIVE",
+        }
+
+    def build_server_cmd(
+        self,
+        spec: BackendLaunchSpec,
+        profile: HardwareProfile,
+        dispatch: DispatchDecision,
+        residency: ResidencyPlan,
+        host: str = "127.0.0.1",
+        port: int = 8080,
+    ) -> tuple[list[str], dict[str, str]]:
+        binary = spec.binary_path or self.server_binary_names[1]
+        cmd = [
+            binary,
+            *self._common_args(spec, profile, dispatch, residency),
+            "--host",
+            host,
+            "--port",
+            str(port),
+        ]
+        return cmd, self._env()
+
+    def build_chat_cmd(
+        self,
+        spec: BackendLaunchSpec,
+        profile: HardwareProfile,
+        dispatch: DispatchDecision,
+        residency: ResidencyPlan,
+    ) -> tuple[list[str], dict[str, str]]:
+        binary = spec.binary_path or self.cli_binary_names[1]
+        cmd = [binary, *self._common_args(spec, profile, dispatch, residency)]
+        if spec.prompt:
+            cmd.extend(["-p", spec.prompt, "--single-turn"])
+            if spec.max_tokens is not None:
+                cmd.extend(["-n", str(spec.max_tokens)])
+        else:
+            cmd.append("-cnv")
+        return cmd, self._env()

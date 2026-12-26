@@ -1,0 +1,34 @@
+"""N.A.D.I.A. Layer 3 (Services 1 & 3): Compute Adapters & Speculation Contracts."""
+
+from nadia_compute.adapters.base import (
+    BackendAdapter,
+    BackendCapabilities,
+    BackendLaunchSpec,
+    BackendStatus,
+)
+from nadia_compute.adapters.bitnet import BitNetAdapter
+from nadia_compute.adapters.ik_llama import IkLlamaAdapter
+from nadia_compute.adapters.openset import BeeBitAdapter, OpensetAdapter
+from nadia_compute.manager import BackendManager
+from nadia_compute.speculation import (
+    SpeculationConfig,
+    SpeculationEngine,
+    TransactionalKvCheckpoint,
+)
+
+__version__ = "0.1.0"
+
+__all__ = [
+    "BackendAdapter",
+    "BackendCapabilities",
+    "BackendLaunchSpec",
+    "BackendManager",
+    "BackendStatus",
+    "BeeBitAdapter",
+    "BitNetAdapter",
+    "IkLlamaAdapter",
+    "OpensetAdapter",
+    "SpeculationConfig",
+    "SpeculationEngine",
+    "TransactionalKvCheckpoint",
+]
