@@ -52,6 +52,7 @@ class BackendLaunchSpec(BaseModel):
     supports_thinking_toggle: bool = False
     thinking_disabled: bool = True
     is_moe: bool = False
+    disable_repack: bool = False
     prompt: str | None = None
     max_tokens: int | None = None
 

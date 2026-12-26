@@ -94,6 +94,9 @@ class IkLlamaAdapter(BackendAdapter):
         if residency.use_mlock:
             args.append("--mlock")
 
+        if spec.disable_repack:
+            args.append("--no-repack")
+
         if residency.moe_cache_mib is not None:
             args.extend(["--moe-cache-mib", str(residency.moe_cache_mib)])
             if residency.moe_cache_cpu_share is not None:
@@ -122,6 +125,8 @@ class IkLlamaAdapter(BackendAdapter):
         cmd = [
             binary,
             *self._common_args(spec, profile, dispatch, residency),
+            "-np",
+            "1",
             "--host",
             host,
             "--port",

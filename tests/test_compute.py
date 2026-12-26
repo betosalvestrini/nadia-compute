@@ -29,12 +29,15 @@ def test_ik_llama_explicit_fa_on_and_distinct_chat_cli() -> None:
         model_id="llama-3.2-3b-q4",
         model_path=Path("/models/llama.gguf"),
         ctx_tokens=2048,
+        disable_repack=True,
         prompt="hi",
         max_tokens=32,
     )
     srv_cmd, _ = adapter.build_server_cmd(spec, profile, dispatch, residency)
     cli_cmd, _ = adapter.build_chat_cmd(spec, profile, dispatch, residency)
     assert srv_cmd[srv_cmd.index("-fa") + 1] == "on"
+    assert srv_cmd[srv_cmd.index("-np") + 1] == "1"
+    assert "--no-repack" in srv_cmd
     assert "llama-server" in srv_cmd[0]
     assert "llama-cli" in cli_cmd[0]
     assert "--single-turn" in cli_cmd
