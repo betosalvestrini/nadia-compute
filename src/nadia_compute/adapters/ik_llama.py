@@ -105,6 +105,14 @@ class IkLlamaAdapter(BackendAdapter):
         if spec.disable_repack:
             args.append("--no-repack")
 
+        if getattr(residency, "cpu_moe", False):
+            args.append("--cpu-moe")
+        elif getattr(residency, "n_cpu_moe", None) is not None:
+            args.extend(["--n-cpu-moe", str(residency.n_cpu_moe)])
+
+        if getattr(residency, "ubatch_size", None) is not None:
+            args.extend(["-ub", str(residency.ubatch_size)])
+
         if residency.moe_cache_mib is not None:
             args.extend(["--moe-cache-mib", str(residency.moe_cache_mib)])
             if residency.moe_cache_cpu_share is not None:

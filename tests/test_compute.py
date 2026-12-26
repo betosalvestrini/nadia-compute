@@ -282,3 +282,36 @@ def test_speculation_args_and_slot_save_path() -> None:
     srv_cmd, _ = IkLlamaAdapter().build_server_cmd(spec, profile, dispatch, residency)
     assert "--spec-type" in srv_cmd and "ngram-cache" in srv_cmd
     assert "--slot-save-path" in srv_cmd
+
+
+def test_ik_llama_moe_hybrid_cpu_moe_and_ubatch() -> None:
+    from types import SimpleNamespace
+
+    from nadia_profiler import StorageClass, simulate_profile
+
+    from nadia_compute import BackendLaunchSpec, IkLlamaAdapter
+
+    profile = simulate_profile(16, StorageClass.SATA_SSD, channels=2, os_name="windows")
+    adapter = IkLlamaAdapter()
+    spec = BackendLaunchSpec(
+        model_id="qwen3-30b-a3b-q2",
+        model_path=Path("/models/qwen3-30b.gguf"),
+        binary_path="llama-server",
+        ctx_tokens=2048,
+        kv_quant="q8_0",
+        is_moe=True,
+    )
+    dispatch = SimpleNamespace(gpu_layers=99)
+    residency = SimpleNamespace(
+        use_mlock=False,
+        cpu_moe=True,
+        n_cpu_moe=None,
+        ubatch_size=256,
+        moe_cache_mib=1024,
+        moe_cache_cpu_share=0.75,
+    )
+    cmd, _ = adapter.build_server_cmd(spec, profile, dispatch, residency)
+    assert "--cpu-moe" in cmd
+    assert "-ub" in cmd and "256" in cmd
+    assert "--moe-cache-mib" in cmd and "1024" in cmd
+    assert "--moe-cache-cpu-share" in cmd and "0.75" in cmd
