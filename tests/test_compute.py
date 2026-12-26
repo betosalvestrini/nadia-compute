@@ -232,10 +232,27 @@ def test_speculation_args_and_slot_save_path() -> None:
         "--spec-type",
         "ngram-cache",
     ]
-    assert build_llama_spec_args(SpeculationConfig(strategy="draft-mtp")) == [
+    assert build_llama_spec_args(
+        SpeculationConfig(strategy="draft-mtp", draft_n_max=4, draft_n_min=1)
+    ) == [
         "--spec-type",
         "draft-mtp",
+        "--spec-draft-n-max",
+        "4",
+        "--spec-draft-n-min",
+        "1",
     ]
+    eagle_args = build_llama_spec_args(
+        SpeculationConfig(
+            strategy="draft-eagle3",
+            draft_model_path=Path("/models/eagle3.gguf"),
+            draft_n_max=4,
+            draft_p_min=0.5,
+        )
+    )
+    assert "--spec-type" in eagle_args and "draft-eagle3" in eagle_args
+    assert "--spec-draft-model" in eagle_args
+    assert "--spec-draft-n-max" in eagle_args
 
     with pytest.raises(ValueError, match="draft_model_path"):
         build_llama_spec_args(SpeculationConfig(strategy="draft-simple"))
