@@ -170,3 +170,54 @@ def test_decoupled_import_without_router_or_memory() -> None:
     proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr
     assert "OK" in proc.stdout
+
+
+def test_inspect_qnn_model_providers_and_honest_htp_ready(tmp_path: Path) -> None:
+    import json
+    import sys
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from nadia_compute import inspect_qnn_model_providers, verify_qnn_htp_ep
+
+    qnn_dir = tmp_path / "m_qnn"
+    qnn_dir.mkdir()
+    (qnn_dir / "genai_config.json").write_text(
+        json.dumps(
+            {
+                "model": {
+                    "decoder": {
+                        "session_options": {"provider_options": [{"qnn": {"backend": "htp"}}]},
+                        "pipeline": [],
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert inspect_qnn_model_providers(qnn_dir) == ["qnn"]
+
+    cpu_dir = tmp_path / "m_cpu"
+    cpu_dir.mkdir()
+    (cpu_dir / "genai_config.json").write_text(
+        json.dumps({"model": {"decoder": {"session_options": {"provider_options": []}}}}),
+        encoding="utf-8",
+    )
+    assert inspect_qnn_model_providers(cpu_dir) == []
+
+    fake_dll = tmp_path / "QnnHtp.dll"
+    fake_dll.write_bytes(b"")
+    fake_ort = SimpleNamespace(
+        __version__="1.0.0",
+        get_available_providers=lambda: ["CPUExecutionProvider"],
+        get_ep_devices=lambda: [SimpleNamespace(ep_name="CPUExecutionProvider", ep_vendor="MS")],
+    )
+    fake_qnn = SimpleNamespace(
+        get_library_path=lambda: str(tmp_path / "onnxruntime_providers_qnn.dll"),
+        get_qnn_htp_path=lambda: str(fake_dll),
+        get_ep_name=lambda: "QNNExecutionProvider",
+    )
+    with patch.dict(sys.modules, {"onnxruntime": fake_ort, "onnxruntime_qnn": fake_qnn}):
+        res = verify_qnn_htp_ep()
+    assert res["htp_dll_present"] is True
+    assert res["htp_ready"] is False

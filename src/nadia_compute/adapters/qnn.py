@@ -55,16 +55,23 @@ def is_qnn_runtime_ready() -> tuple[bool, str]:
 
 
 def verify_qnn_htp_ep() -> dict[str, Any]:
-    """Verify the Qualcomm Hexagon HTP NPU execution provider via onnxruntime."""
+    """Verify the Qualcomm Hexagon HTP NPU execution provider via onnxruntime.
+
+    NOTE: `htp_ready` is True ONLY when a QNN execution provider is actually
+    registered/reported by ONNX Runtime — never merely because QnnHtp.dll exists.
+    """
     import onnxruntime as ort
 
     info: dict[str, Any] = {
         "ort_version": ort.__version__,
         "available_providers": list(ort.get_available_providers()),
         "qnn_htp_path": None,
+        "htp_dll_present": False,
         "ep_devices": [],
         "htp_ready": False,
     }
+    if any("qnn" in p.lower() for p in info["available_providers"]):
+        info["htp_ready"] = True
     try:
         import onnxruntime_qnn as qnn_ep
 
@@ -72,6 +79,7 @@ def verify_qnn_htp_ep() -> dict[str, Any]:
         htp_path = qnn_ep.get_qnn_htp_path()
         info["qnn_library_path"] = str(lib_path)
         info["qnn_htp_path"] = str(htp_path)
+        info["htp_dll_present"] = Path(str(htp_path)).exists()
         if hasattr(ort, "register_execution_provider_library"):
             try:
                 ort.register_execution_provider_library(qnn_ep.get_ep_name(), str(lib_path))
@@ -86,10 +94,40 @@ def verify_qnn_htp_ep() -> dict[str, Any]:
                 if "qnn" in name.lower():
                     info["htp_ready"] = True
             info["ep_devices"] = devices
-        info["htp_ready"] = info["htp_ready"] or Path(str(htp_path)).exists()
     except Exception as exc:
         info["error"] = str(exc)
     return info
+
+
+def inspect_qnn_model_providers(model_dir: Path) -> list[str]:
+    """Inspect genai_config.json to report providers actually configured for a model."""
+    cfg_path = Path(model_dir) / "genai_config.json"
+    if not cfg_path.exists():
+        return []
+    try:
+        data = json.loads(cfg_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return []
+
+    found: list[str] = []
+
+    def _collect(opts: Any) -> None:
+        if isinstance(opts, list):
+            for entry in opts:
+                if isinstance(entry, dict):
+                    for key in entry:
+                        name = str(key).strip()
+                        if name and name not in found:
+                            found.append(name)
+
+    decoder = data.get("model", {}).get("decoder", {})
+    _collect(decoder.get("session_options", {}).get("provider_options"))
+    for stage in decoder.get("pipeline") or []:
+        if isinstance(stage, dict):
+            for stage_cfg in stage.values():
+                if isinstance(stage_cfg, dict):
+                    _collect(stage_cfg.get("session_options", {}).get("provider_options"))
+    return found
 
 
 def _ensure_qnn_registered_for_genai() -> None:
@@ -260,6 +298,7 @@ def stream_qnn_prompt(
     t_end = time.perf_counter()
     decode_elapsed = max(t_end - t_first, 1e-6)
     rss_gb = round(psutil.Process(os.getpid()).memory_info().rss / (1024**3), 3)
+    providers = inspect_qnn_model_providers(Path(model_dir))
     yield {
         "event": "done",
         "metrics": {
@@ -273,7 +312,12 @@ def stream_qnn_prompt(
             "ttft_ms": ttft_ms if ttft_ms is not None else round(prompt_elapsed * 1000, 1),
             "prompt_tok_s": round(prompt_len / prompt_elapsed, 2),
             "decode_tok_s": round(len(out_tokens) / decode_elapsed, 2),
-            "device": "npu_qnn_htp",
+            "provider_configured": providers or ["default_registered_ep"],
+            "device": (
+                "qnn_ep_configured"
+                if any("qnn" in p.lower() for p in providers)
+                else "onnxruntime_genai"
+            ),
             "rss_gb": rss_gb,
         },
     }
