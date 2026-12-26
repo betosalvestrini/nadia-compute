@@ -69,6 +69,8 @@ class BackendLaunchSpec(BaseModel):
     disable_repack: bool = False
     cache_prompt: bool = True
     cache_ram_mib: int = 512
+    speculation: object | None = None
+    slot_save_path: Path | None = None
     threads: int | None = None
     prompt: str | None = None
     max_tokens: int | None = None

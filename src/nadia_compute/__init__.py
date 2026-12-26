@@ -25,6 +25,7 @@ from nadia_compute.speculation import (
     SpeculationConfig,
     SpeculationEngine,
     TransactionalKvCheckpoint,
+    build_llama_spec_args,
 )
 
 __version__ = "0.1.0"
@@ -43,6 +44,7 @@ __all__ = [
     "SpeculationConfig",
     "SpeculationEngine",
     "TransactionalKvCheckpoint",
+    "build_llama_spec_args",
     "clear_qnn_cache",
     "detect_chat_template",
     "format_qnn_messages",

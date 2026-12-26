@@ -221,3 +221,47 @@ def test_inspect_qnn_model_providers_and_honest_htp_ready(tmp_path: Path) -> Non
         res = verify_qnn_htp_ep()
     assert res["htp_dll_present"] is True
     assert res["htp_ready"] is False
+
+
+def test_speculation_args_and_slot_save_path() -> None:
+    from nadia_compute import SpeculationConfig, build_llama_spec_args
+
+    assert build_llama_spec_args(None) == []
+    assert build_llama_spec_args(SpeculationConfig(strategy="none")) == []
+    assert build_llama_spec_args(SpeculationConfig(strategy="ngram-cache")) == [
+        "--spec-type",
+        "ngram-cache",
+    ]
+    assert build_llama_spec_args(SpeculationConfig(strategy="draft-mtp")) == [
+        "--spec-type",
+        "draft-mtp",
+    ]
+
+    with pytest.raises(ValueError, match="draft_model_path"):
+        build_llama_spec_args(SpeculationConfig(strategy="draft-simple"))
+
+    draft_args = build_llama_spec_args(
+        SpeculationConfig(
+            strategy="draft-simple",
+            draft_model_path=Path("/models/draft.gguf"),
+            draft_n_max=6,
+            draft_p_min=0.4,
+        )
+    )
+    assert "--spec-draft-model" in draft_args
+    assert draft_args[draft_args.index("--spec-draft-n-max") + 1] == "6"
+
+    profile = simulate_profile(16, StorageClass.NVME, channels=2, os_name="linux")
+    budget = compute_memory_budget(profile)
+    dispatch = plan_dispatch(profile, "ik_llama")
+    residency = plan_residency(profile, budget, disk_gb=2.0, active_ram_gb=2.5, is_moe=False)
+    spec = BackendLaunchSpec(
+        model_id="llama-3.2-3b-q4",
+        model_path=Path("/models/llama.gguf"),
+        ctx_tokens=2048,
+        speculation=SpeculationConfig(strategy="ngram-cache"),
+        slot_save_path=Path("/tmp/slots"),
+    )
+    srv_cmd, _ = IkLlamaAdapter().build_server_cmd(spec, profile, dispatch, residency)
+    assert "--spec-type" in srv_cmd and "ngram-cache" in srv_cmd
+    assert "--slot-save-path" in srv_cmd

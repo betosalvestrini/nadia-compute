@@ -13,6 +13,7 @@ from nadia_compute.adapters.base import (
     DispatchLike,
     ResidencyLike,
 )
+from nadia_compute.speculation import SpeculationConfig, build_llama_spec_args
 
 
 class IkLlamaAdapter(BackendAdapter):
@@ -142,6 +143,10 @@ class IkLlamaAdapter(BackendAdapter):
             "--port",
             str(port),
         ]
+        if isinstance(spec.speculation, SpeculationConfig):
+            cmd.extend(build_llama_spec_args(spec.speculation))
+        if spec.slot_save_path is not None:
+            cmd.extend(["--slot-save-path", str(spec.slot_save_path)])
         return cmd, self._env()
 
     def build_chat_cmd(

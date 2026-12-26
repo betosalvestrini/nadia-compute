@@ -74,6 +74,27 @@ for st in mgr.status_all():
     print(st.name, st.available, st.server_binary_path or st.cli_binary_path)
 ```
 
+## Speculative Decoding (Phase 2)
+
+```python
+from pathlib import Path
+from nadia_compute import SpeculationConfig, build_llama_spec_args
+
+# Zero-RAM n-gram cache speculation (no draft model needed)
+print(build_llama_spec_args(SpeculationConfig(strategy="ngram-cache")))
+
+# Draft-model speculation (llama.cpp b13721+ flags)
+print(
+    build_llama_spec_args(
+        SpeculationConfig(
+            strategy="draft-simple",
+            draft_model_path=Path("Llama-3.2-1B-Instruct-Q4_K_M.gguf"),
+            draft_n_max=8,
+        )
+    )
+)
+```
+
 ## Dependencies
 - Core: `pydantic>=2.7`, `httpx>=0.27`, `nadia-profiler`.
 - Optional `[qnn]`: `onnxruntime-qnn>=2.0`, `onnxruntime-genai>=0.10`.
