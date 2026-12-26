@@ -5,14 +5,28 @@ from __future__ import annotations
 import shutil
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Protocol
 
-from nadia_memory import ResidencyPlan
 from nadia_profiler import HardwareProfile
-from nadia_router import DispatchDecision
 from pydantic import BaseModel, Field
 
 RunMode = Literal["serve", "chat"]
+
+
+class DispatchLike(Protocol):
+    """Structural contract for routing decisions (decouples nadia-compute from nadia-router)."""
+
+    device: str
+    gpu_layers: int
+
+
+class ResidencyLike(Protocol):
+    """Structural contract for residency plans (decouples nadia-compute from nadia-memory)."""
+
+    use_mmap: bool
+    use_mlock: bool
+    moe_cache_mib: int | None
+    moe_cache_cpu_share: float | None
 
 
 class BackendCapabilities(BaseModel):
@@ -124,8 +138,8 @@ class BackendAdapter(ABC):
         self,
         spec: BackendLaunchSpec,
         profile: HardwareProfile,
-        dispatch: DispatchDecision,
-        residency: ResidencyPlan,
+        dispatch: DispatchLike,
+        residency: ResidencyLike,
         host: str = "127.0.0.1",
         port: int = 8080,
     ) -> tuple[list[str], dict[str, str]]: ...
@@ -135,6 +149,6 @@ class BackendAdapter(ABC):
         self,
         spec: BackendLaunchSpec,
         profile: HardwareProfile,
-        dispatch: DispatchDecision,
-        residency: ResidencyPlan,
+        dispatch: DispatchLike,
+        residency: ResidencyLike,
     ) -> tuple[list[str], dict[str, str]]: ...

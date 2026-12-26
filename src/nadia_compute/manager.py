@@ -89,10 +89,19 @@ class BackendManager:
             raise KeyError(f"Unknown backend '{name}'. Available backends: {valid}")
         return self._adapters[key]
 
-    def _search_dirs_for(self, name: str) -> list[Path]:
+    def _search_dirs_for(self, name: str, prefer_gpu: bool = False) -> list[Path]:
         """Include managed per-backend bin dirs and CMake/Cargo build outputs."""
+        if name == "ik_llama":
+            gpu_dirs = [
+                self.bin_dir / "ik_llama_opencl_adreno",
+                self.bin_dir / "ik_llama_vulkan",
+            ]
+            cpu_dirs = [self.bin_dir / "ik_llama"]
+            ordered = [*gpu_dirs, *cpu_dirs] if prefer_gpu else [*cpu_dirs, *gpu_dirs]
+        else:
+            ordered = [self.bin_dir / name]
         return [
-            self.bin_dir / name,
+            *ordered,
             self.bin_dir,
             self.src_dir / name / "build" / "bin" / "Release",
             self.src_dir / name / "build" / "bin",
@@ -121,13 +130,29 @@ class BackendManager:
 
         return self._build_status(adapter, overrides)
 
-    def resolve_binary(self, name: str, mode: RunMode = "serve") -> str | None:
+    def resolve_binary(
+        self,
+        name: str,
+        mode: RunMode = "serve",
+        prefer_gpu: bool = False,
+    ) -> str | None:
         adapter = self.get(name)
         overrides = self._load_overrides()
+        override = overrides.get(adapter.name)
+        extra_dirs = self._search_dirs_for(adapter.name, prefer_gpu=prefer_gpu)
+        # When GPU offload is requested for ik_llama, check GPU subdirs before a CPU override.
+        if prefer_gpu and adapter.name == "ik_llama":
+            gpu_only = [
+                self.bin_dir / "ik_llama_opencl_adreno",
+                self.bin_dir / "ik_llama_vulkan",
+            ]
+            found_gpu = adapter.find_binary(mode=mode, override_path=None, extra_dirs=gpu_only)
+            if found_gpu:
+                return found_gpu
         return adapter.find_binary(
             mode=mode,
-            override_path=overrides.get(adapter.name),
-            extra_dirs=self._search_dirs_for(adapter.name),
+            override_path=override,
+            extra_dirs=extra_dirs,
         )
 
     def _build_status(self, adapter: BackendAdapter, overrides: dict[str, str]) -> BackendStatus:
@@ -160,16 +185,17 @@ class BackendManager:
         fallbacks: list[str] | None = None,
         override: str = "auto",
         mode: RunMode = "serve",
+        prefer_gpu: bool = False,
     ) -> tuple[BackendAdapter, str | None]:
         if override and override.lower() != "auto":
             adapter = self.get(override)
-            return adapter, self.resolve_binary(adapter.name, mode=mode)
+            return adapter, self.resolve_binary(adapter.name, mode=mode, prefer_gpu=prefer_gpu)
 
         candidates = [preferred, *(fallbacks or [])]
         for name in candidates:
             if name not in self._adapters:
                 continue
-            binary = self.resolve_binary(name, mode=mode)
+            binary = self.resolve_binary(name, mode=mode, prefer_gpu=prefer_gpu)
             if binary is not None:
                 return self._adapters[name], binary
 

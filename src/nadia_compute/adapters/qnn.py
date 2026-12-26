@@ -2,17 +2,31 @@
 
 from __future__ import annotations
 
+import json
 import os
 import time
 from pathlib import Path
 from typing import Any
 
 import psutil
-from nadia_memory import ResidencyPlan
 from nadia_profiler import HardwareProfile
-from nadia_router import DispatchDecision
 
-from nadia_compute.adapters.base import BackendAdapter, BackendCapabilities, BackendLaunchSpec
+from nadia_compute.adapters.base import (
+    BackendAdapter,
+    BackendCapabilities,
+    BackendLaunchSpec,
+    DispatchLike,
+    ResidencyLike,
+)
+
+# Persistent in-process cache: resolved model_dir -> (model, tokenizer, max_ctx, win_size).
+_QNN_CACHE: dict[str, tuple[Any, Any, int, int]] = {}
+_QNN_EP_REGISTERED = False
+
+
+def clear_qnn_cache() -> None:
+    """Release cached ONNX Runtime GenAI model/tokenizer handles."""
+    _QNN_CACHE.clear()
 
 
 def is_qnn_runtime_ready() -> tuple[bool, str]:
@@ -77,9 +91,6 @@ def verify_qnn_htp_ep() -> dict[str, Any]:
     return info
 
 
-_QNN_EP_REGISTERED = False
-
-
 def _ensure_qnn_registered_for_genai() -> None:
     global _QNN_EP_REGISTERED
     if _QNN_EP_REGISTERED:
@@ -98,37 +109,132 @@ def _ensure_qnn_registered_for_genai() -> None:
         pass
 
 
-def run_qnn_prompt(
-    model_dir: Path,
-    prompt: str,
-    max_tokens: int = 128,
-    system_prompt: str | None = None,
-) -> dict[str, Any]:
-    """Execute a single prompt on an ONNX/QNN model directory via onnxruntime-genai."""
+def detect_chat_template(model_dir: Path) -> str:
+    """Detect prompt template style ('llama3', 'phi3', or 'chatml') from model metadata."""
+    name_l = model_dir.name.lower()
+    tok_cfg_path = model_dir / "tokenizer_config.json"
+    tok_text = ""
+    if tok_cfg_path.exists():
+        try:
+            tok_text = tok_cfg_path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            pass
+    if "<|start_header_id|>" in tok_text or "llama-3" in name_l or "llama3" in name_l:
+        return "llama3"
+    if "phi-3" in name_l or "phi3" in name_l or '"<|user|>"' in tok_text:
+        return "phi3"
+    return "chatml"
+
+
+def format_qnn_messages(
+    messages: list[dict[str, Any]],
+    template: str = "chatml",
+) -> str:
+    """Format single- or multi-turn chat messages according to the detected template."""
+    if template == "llama3":
+        parts = ["<|begin_of_text|>"]
+        for msg in messages:
+            role = str(msg.get("role", "user")).strip().lower()
+            content = str(msg.get("content", ""))
+            parts.append(f"<|start_header_id|>{role}<|end_header_id|>\n\n{content}<|eot_id|>")
+        parts.append("<|start_header_id|>assistant<|end_header_id|>\n\n")
+        return "".join(parts)
+
+    if template == "phi3":
+        parts = []
+        for msg in messages:
+            role = str(msg.get("role", "user")).strip().lower()
+            content = str(msg.get("content", ""))
+            tag = role if role in {"system", "user", "assistant"} else "user"
+            parts.append(f"<|{tag}|>\n{content}<|end|>\n")
+        parts.append("<|assistant|>\n")
+        return "".join(parts)
+
+    # Default: Qwen / ChatML
+    parts = []
+    for msg in messages:
+        role = str(msg.get("role", "user")).strip().lower()
+        content = str(msg.get("content", ""))
+        parts.append(f"<|im_start|>{role}\n{content}<|im_end|>\n")
+    parts.append("<|im_start|>assistant\n")
+    return "".join(parts)
+
+
+def _read_model_genai_meta(model_dir: Path, default_ctx: int = 4096) -> tuple[int, int]:
+    """Read (max_ctx, sliding_window_size) from genai_config.json."""
+    cfg_path = model_dir / "genai_config.json"
+    if not cfg_path.exists():
+        return default_ctx, 0
+    try:
+        data = json.loads(cfg_path.read_text(encoding="utf-8"))
+        ctx = data.get("search", {}).get("max_length")
+        if not (isinstance(ctx, int) and ctx > 0):
+            ctx = data.get("model", {}).get("context_length")
+        max_ctx = ctx if (isinstance(ctx, int) and ctx > 0) else default_ctx
+        win = (
+            data.get("model", {})
+            .get("decoder", {})
+            .get("sliding_window", {})
+            .get("window_size", 0)
+        )
+        win_size = win if (isinstance(win, int) and win > 0) else 0
+        return max_ctx, win_size
+    except (json.JSONDecodeError, OSError):
+        return default_ctx, 0
+
+
+def get_or_load_qnn_model(model_dir: Path) -> tuple[Any, Any, int, int, float, bool]:
+    """Return cached (model, tokenizer, max_ctx, window_size, load_s, cached)."""
     import onnxruntime_genai as og
 
-    _ensure_qnn_registered_for_genai()
+    key = str(Path(model_dir).resolve())
+    if key in _QNN_CACHE:
+        model, tokenizer, max_ctx, win_size = _QNN_CACHE[key]
+        return model, tokenizer, max_ctx, win_size, 0.0, True
 
+    _ensure_qnn_registered_for_genai()
     t_load0 = time.perf_counter()
-    config = og.Config(str(model_dir))
+    config = og.Config(key)
     model = og.Model(config)
     tokenizer = og.Tokenizer(model)
+    max_ctx, win_size = _read_model_genai_meta(Path(key))
     load_s = time.perf_counter() - t_load0
+    _QNN_CACHE[key] = (model, tokenizer, max_ctx, win_size)
+    return model, tokenizer, max_ctx, win_size, load_s, False
 
-    full_prompt = prompt
-    if system_prompt:
-        full_prompt = (
-            f"<|im_start|>system\n{system_prompt}<|im_end|>\n"
-            f"<|im_start|>user\n{prompt}<|im_end|>\n<|im_start|>assistant\n"
-        )
+
+def run_qnn_prompt(
+    model_dir: Path,
+    prompt: str | None = None,
+    max_tokens: int = 128,
+    system_prompt: str | None = None,
+    messages: list[dict[str, Any]] | None = None,
+    do_sample: bool = False,
+) -> dict[str, Any]:
+    """Execute a single- or multi-turn prompt on an ONNX/QNN model directory."""
+    import onnxruntime_genai as og
+
+    model, tokenizer, max_ctx, win_size, load_s, cached = get_or_load_qnn_model(Path(model_dir))
+
+    if messages:
+        chat_messages = list(messages)
     else:
-        full_prompt = f"<|im_start|>user\n{prompt}<|im_end|>\n<|im_start|>assistant\n"
+        chat_messages = []
+        if system_prompt:
+            chat_messages.append({"role": "system", "content": system_prompt})
+        chat_messages.append({"role": "user", "content": prompt or ""})
+
+    template = detect_chat_template(Path(model_dir))
+    full_prompt = format_qnn_messages(chat_messages, template=template)
 
     input_tokens = tokenizer.encode(full_prompt)
     prompt_len = len(input_tokens)
+    # QNN sliding-window context binaries pad short prompts up to `window_size` (e.g. 128).
+    effective_prompt = max(prompt_len, win_size) if win_size > 0 else prompt_len
+    target_max_len = min(effective_prompt + max_tokens, max_ctx)
 
     params = og.GeneratorParams(model)
-    params.set_search_options(max_length=min(prompt_len + max_tokens, 2048))
+    params.set_search_options(max_length=target_max_len, do_sample=do_sample)
     generator = og.Generator(model, params)
 
     t0 = time.perf_counter()
@@ -154,6 +260,9 @@ def run_qnn_prompt(
         "prompt_tokens": prompt_len,
         "completion_tokens": len(out_tokens),
         "load_s": round(load_s, 2),
+        "cached": cached,
+        "template": template,
+        "max_ctx": max_ctx,
         "prompt_tok_s": round(prompt_len / prompt_elapsed, 2),
         "decode_tok_s": round(len(out_tokens) / decode_elapsed, 2),
         "device": "npu_qnn_htp",
@@ -209,8 +318,8 @@ class QnnNpuAdapter(BackendAdapter):
         self,
         spec: BackendLaunchSpec,
         profile: HardwareProfile,
-        dispatch: DispatchDecision,
-        residency: ResidencyPlan,
+        dispatch: DispatchLike,
+        residency: ResidencyLike,
         host: str = "127.0.0.1",
         port: int = 8080,
     ) -> tuple[list[str], dict[str, str]]:
@@ -220,7 +329,7 @@ class QnnNpuAdapter(BackendAdapter):
         self,
         spec: BackendLaunchSpec,
         profile: HardwareProfile,
-        dispatch: DispatchDecision,
-        residency: ResidencyPlan,
+        dispatch: DispatchLike,
+        residency: ResidencyLike,
     ) -> tuple[list[str], dict[str, str]]:
         return ["in-process:qnn", "--model-dir", str(spec.model_path)], {}

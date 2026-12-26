@@ -11,6 +11,9 @@ from nadia_compute.adapters.ik_llama import IkLlamaAdapter
 from nadia_compute.adapters.openset import BeeBitAdapter, OpensetAdapter
 from nadia_compute.adapters.qnn import (
     QnnNpuAdapter,
+    clear_qnn_cache,
+    detect_chat_template,
+    format_qnn_messages,
     is_qnn_runtime_ready,
     run_qnn_prompt,
     verify_qnn_htp_ep,
@@ -38,6 +41,9 @@ __all__ = [
     "SpeculationConfig",
     "SpeculationEngine",
     "TransactionalKvCheckpoint",
+    "clear_qnn_cache",
+    "detect_chat_template",
+    "format_qnn_messages",
     "is_qnn_runtime_ready",
     "run_qnn_prompt",
     "verify_qnn_htp_ep",

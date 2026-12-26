@@ -4,11 +4,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from nadia_memory import ResidencyPlan
 from nadia_profiler import AcceleratorKind, HardwareProfile
-from nadia_router import DispatchDecision
 
-from nadia_compute.adapters.base import BackendAdapter, BackendCapabilities, BackendLaunchSpec
+from nadia_compute.adapters.base import (
+    BackendAdapter,
+    BackendCapabilities,
+    BackendLaunchSpec,
+    DispatchLike,
+    ResidencyLike,
+)
 
 
 class IkLlamaAdapter(BackendAdapter):
@@ -72,11 +76,12 @@ class IkLlamaAdapter(BackendAdapter):
         self,
         spec: BackendLaunchSpec,
         profile: HardwareProfile,
-        dispatch: DispatchDecision,
-        residency: ResidencyPlan,
+        dispatch: DispatchLike,
+        residency: ResidencyLike,
     ) -> list[str]:
-        # Default to <=4 threads on CPU decode to avoid efficiency-core/bus contention.
-        thread_count = spec.threads or min(max(profile.physical_cores, 1), 4)
+        # Measured sweet spot on 8-core Snapdragon X Plus: -t 6 beats -t 4 (+35% pp / +9.5% tg)
+        # and avoids the decode dip seen at -t 8 with quantized KV.
+        thread_count = spec.threads or min(max(profile.physical_cores, 1), 6)
         args = [
             "-m",
             str(spec.model_path),
@@ -118,8 +123,8 @@ class IkLlamaAdapter(BackendAdapter):
         self,
         spec: BackendLaunchSpec,
         profile: HardwareProfile,
-        dispatch: DispatchDecision,
-        residency: ResidencyPlan,
+        dispatch: DispatchLike,
+        residency: ResidencyLike,
         host: str = "127.0.0.1",
         port: int = 8080,
     ) -> tuple[list[str], dict[str, str]]:
@@ -140,13 +145,13 @@ class IkLlamaAdapter(BackendAdapter):
         self,
         spec: BackendLaunchSpec,
         profile: HardwareProfile,
-        dispatch: DispatchDecision,
-        residency: ResidencyPlan,
+        dispatch: DispatchLike,
+        residency: ResidencyLike,
     ) -> tuple[list[str], dict[str, str]]:
         binary = spec.binary_path or self.cli_binary_names[1]
         cmd = [binary, *self._common_args(spec, profile, dispatch, residency)]
         if spec.prompt:
-            cmd.extend(["-p", spec.prompt, "--single-turn"])
+            cmd.extend(["-p", spec.prompt, "--single-turn", "--simple-io"])
             if spec.max_tokens is not None:
                 cmd.extend(["-n", str(spec.max_tokens)])
         else:

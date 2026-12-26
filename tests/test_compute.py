@@ -109,3 +109,62 @@ def test_qnn_adapter_and_opencl_asset_selection() -> None:
     arm_win = arm_profile.model_copy(update={"os_name": "windows", "arch": "ARM64"})
     chosen = _select_llama_cpp_asset(assets, arm_win, gpu_variant="opencl-adreno")
     assert chosen is not None and "opencl-adreno" in chosen["name"]
+
+
+def test_manager_prefer_gpu_vs_cpu_binary_selection(tmp_path: Path) -> None:
+    mgr = BackendManager(nadia_home=tmp_path)
+    cpu_dir = tmp_path / "bin" / "ik_llama"
+    gpu_dir = tmp_path / "bin" / "ik_llama_opencl_adreno"
+    cpu_dir.mkdir(parents=True)
+    gpu_dir.mkdir(parents=True)
+    (cpu_dir / "llama-cli.exe").write_bytes(b"")
+    (gpu_dir / "llama-cli.exe").write_bytes(b"")
+    mgr.register_binary("ik_llama", str(cpu_dir))
+
+    cpu_bin = mgr.resolve_binary("ik_llama", mode="chat", prefer_gpu=False)
+    gpu_bin = mgr.resolve_binary("ik_llama", mode="chat", prefer_gpu=True)
+    assert cpu_bin is not None and "ik_llama_opencl_adreno" not in cpu_bin
+    assert gpu_bin is not None and "ik_llama_opencl_adreno" in gpu_bin
+
+
+def test_qnn_chat_template_detection_and_formatting(tmp_path: Path) -> None:
+    from nadia_compute import detect_chat_template, format_qnn_messages
+
+    llama_dir = tmp_path / "llama-3.2-3b-qnn"
+    llama_dir.mkdir()
+    assert detect_chat_template(llama_dir) == "llama3"
+    rendered_l = format_qnn_messages([{"role": "user", "content": "Hello"}], template="llama3")
+    assert "<|begin_of_text|>" in rendered_l
+    assert "<|start_header_id|>assistant<|end_header_id|>" in rendered_l
+
+    phi_dir = tmp_path / "phi-3.5-qnn"
+    phi_dir.mkdir()
+    assert detect_chat_template(phi_dir) == "phi3"
+    rendered_p = format_qnn_messages([{"role": "user", "content": "Hi"}], template="phi3")
+    assert "<|user|>\nHi<|end|>" in rendered_p
+
+    qwen_dir = tmp_path / "qwen2.5-1.5b-qnn"
+    qwen_dir.mkdir()
+    assert detect_chat_template(qwen_dir) == "chatml"
+    rendered_q = format_qnn_messages(
+        [{"role": "system", "content": "S"}, {"role": "user", "content": "Q"}],
+        template="chatml",
+    )
+    assert "<|im_start|>system\nS<|im_end|>" in rendered_q
+    assert "<|im_start|>assistant\n" in rendered_q
+
+
+def test_decoupled_import_without_router_or_memory() -> None:
+    import subprocess
+    import sys
+
+    code = (
+        "import sys; "
+        "sys.modules['nadia_router'] = None; "
+        "sys.modules['nadia_memory'] = None; "
+        "import nadia_compute; "
+        "print('OK', nadia_compute.__version__)"
+    )
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stderr
+    assert "OK" in proc.stdout

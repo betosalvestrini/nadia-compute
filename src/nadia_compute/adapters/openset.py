@@ -4,11 +4,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from nadia_memory import ResidencyPlan
 from nadia_profiler import HardwareProfile
-from nadia_router import DispatchDecision
 
-from nadia_compute.adapters.base import BackendAdapter, BackendCapabilities, BackendLaunchSpec
+from nadia_compute.adapters.base import (
+    BackendAdapter,
+    BackendCapabilities,
+    BackendLaunchSpec,
+    DispatchLike,
+    ResidencyLike,
+)
 
 
 class OpensetAdapter(BackendAdapter):
@@ -52,8 +56,8 @@ class OpensetAdapter(BackendAdapter):
         self,
         spec: BackendLaunchSpec,
         profile: HardwareProfile,
-        dispatch: DispatchDecision,
-        residency: ResidencyPlan,
+        dispatch: DispatchLike,
+        residency: ResidencyLike,
         host: str = "127.0.0.1",
         port: int = 8080,
     ) -> tuple[list[str], dict[str, str]]:
@@ -75,8 +79,8 @@ class OpensetAdapter(BackendAdapter):
         self,
         spec: BackendLaunchSpec,
         profile: HardwareProfile,
-        dispatch: DispatchDecision,
-        residency: ResidencyPlan,
+        dispatch: DispatchLike,
+        residency: ResidencyLike,
     ) -> tuple[list[str], dict[str, str]]:
         binary = spec.binary_path or self.cli_binary_names[0]
         cmd = [
@@ -124,8 +128,8 @@ class BeeBitAdapter(BackendAdapter):
         self,
         spec: BackendLaunchSpec,
         profile: HardwareProfile,
-        dispatch: DispatchDecision,
-        residency: ResidencyPlan,
+        dispatch: DispatchLike,
+        residency: ResidencyLike,
         host: str = "127.0.0.1",
         port: int = 8080,
     ) -> tuple[list[str], dict[str, str]]:
@@ -150,8 +154,8 @@ class BeeBitAdapter(BackendAdapter):
         self,
         spec: BackendLaunchSpec,
         profile: HardwareProfile,
-        dispatch: DispatchDecision,
-        residency: ResidencyPlan,
+        dispatch: DispatchLike,
+        residency: ResidencyLike,
     ) -> tuple[list[str], dict[str, str]]:
         binary = spec.binary_path or self.cli_binary_names[0]
         cmd = [

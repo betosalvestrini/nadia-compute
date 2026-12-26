@@ -14,6 +14,7 @@ pytest -v
 
 ## Invariants
 - For `onnxruntime-qnn >= 2.9` + `onnxruntime-genai >= 0.20`, register `onnxruntime_providers_qnn.dll` (NOT `QnnHtp.dll`) via `og.register_execution_provider_library(...)`.
+- `qnn.py` caches `(model, tokenizer, max_ctx, window_size)` handles in-process (`clear_qnn_cache()` to release), auto-detects Llama-3/Phi-3/ChatML templates, supports multi-turn `messages`, and honors `sliding_window.window_size` from `genai_config.json`.
 - On Windows ARM64 Snapdragon hosts, prefer `gpu_variant="opencl-adreno"` over `"vulkan"` (Adreno Vulkan driver hung on shader init).
-- Cap default CPU threads to `<= 4` in `IkLlamaAdapter` to avoid oversubscribing memory bandwidth on edge hardware.
-- Keep `nadia-compute` decoupled from `nadia-router` and `nadia-memory`.
+- Cap default CPU threads to `<= 6` in `IkLlamaAdapter` (measured sweet spot on 8-core Snapdragon X Plus with `q8_0` KV).
+- Keep `nadia-compute` decoupled from `nadia-router` and `nadia-memory` via `DispatchLike` and `ResidencyLike` protocols.
