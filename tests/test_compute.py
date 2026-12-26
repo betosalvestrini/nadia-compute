@@ -87,3 +87,25 @@ def test_manager_finds_built_and_managed_binaries(tmp_path: Path) -> None:
     assert mgr.resolve_binary("ik_llama", mode="serve") is not None
     assert "llama-server" in (mgr.resolve_binary("ik_llama", mode="serve") or "")
     assert "llama-cli" in (mgr.resolve_binary("ik_llama", mode="chat") or "")
+
+
+def test_qnn_adapter_and_opencl_asset_selection() -> None:
+    from nadia_compute import QnnNpuAdapter
+    from nadia_compute.manager import _select_llama_cpp_asset
+
+    qnn = QnnNpuAdapter()
+    assert qnn.capabilities.supports_npu_prefill is True
+    assert qnn.capabilities.supports_gguf is False
+
+    arm_profile = simulate_profile(16, StorageClass.NVME, channels=2, simd_level="neon")
+    assets = [
+        {"name": "llama-b13721-bin-win-cpu-arm64.zip", "browser_download_url": "https://x/cpu"},
+        {
+            "name": "llama-b13721-bin-win-opencl-adreno-arm64.zip",
+            "browser_download_url": "https://x/ocl",
+        },
+    ]
+    # Simulate windows arch name check
+    arm_win = arm_profile.model_copy(update={"os_name": "windows", "arch": "ARM64"})
+    chosen = _select_llama_cpp_asset(assets, arm_win, gpu_variant="opencl-adreno")
+    assert chosen is not None and "opencl-adreno" in chosen["name"]

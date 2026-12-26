@@ -17,6 +17,7 @@ from nadia_compute.adapters.base import BackendAdapter, BackendStatus, RunMode
 from nadia_compute.adapters.bitnet import BitNetAdapter
 from nadia_compute.adapters.ik_llama import IkLlamaAdapter
 from nadia_compute.adapters.openset import BeeBitAdapter, OpensetAdapter
+from nadia_compute.adapters.qnn import QnnNpuAdapter
 
 
 def default_nadia_home() -> Path:
@@ -27,21 +28,26 @@ def _select_llama_cpp_asset(
     assets: list[dict],
     profile: HardwareProfile,
     prefer_vulkan: bool = False,
+    gpu_variant: str = "cpu",
 ) -> dict | None:
     arch = profile.arch.lower()
     is_arm64 = arch in {"arm64", "aarch64"}
+    variant = gpu_variant.strip().lower()
+    if prefer_vulkan and variant == "cpu":
+        variant = "vulkan"
 
     if profile.os_name == "windows":
         if is_arm64:
-            patterns = (
-                ["bin-win-vulkan-arm64.zip", "bin-win-cpu-arm64.zip"]
-                if prefer_vulkan
-                else ["bin-win-cpu-arm64.zip", "bin-win-vulkan-arm64.zip"]
-            )
+            if variant == "opencl-adreno":
+                patterns = ["bin-win-opencl-adreno-arm64.zip", "bin-win-vulkan-arm64.zip"]
+            elif variant == "vulkan":
+                patterns = ["bin-win-vulkan-arm64.zip", "bin-win-cpu-arm64.zip"]
+            else:
+                patterns = ["bin-win-cpu-arm64.zip", "bin-win-vulkan-arm64.zip"]
         else:
             patterns = (
                 ["bin-win-vulkan-x64.zip", "bin-win-cpu-x64.zip"]
-                if prefer_vulkan
+                if variant == "vulkan"
                 else ["bin-win-cpu-x64.zip", "bin-win-avx2-x64.zip", "bin-win-noavx-x64.zip"]
             )
     elif profile.os_name == "linux":
@@ -67,6 +73,7 @@ class BackendManager:
         self.registry_file = self.home / "backends.json"
         self._adapters: dict[str, BackendAdapter] = {
             "ik_llama": IkLlamaAdapter(),
+            "qnn": QnnNpuAdapter(),
             "bitnet": BitNetAdapter(),
             "openset": OpensetAdapter(),
             "beebit": BeeBitAdapter(),
@@ -215,10 +222,15 @@ class BackendManager:
         self,
         profile: HardwareProfile,
         prefer_vulkan: bool = False,
+        gpu_variant: str = "cpu",
         dry_run: bool = False,
     ) -> dict[str, str]:
         """Download and extract the newest matching ggml-org/llama.cpp prebuilt archive."""
-        install_dir = self.bin_dir / "ik_llama"
+        variant = gpu_variant.strip().lower()
+        if prefer_vulkan and variant == "cpu":
+            variant = "vulkan"
+        subdir = "ik_llama" if variant == "cpu" else f"ik_llama_{variant.replace('-', '_')}"
+        install_dir = self.bin_dir / subdir
         api_url = "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=15"
         headers = {"Accept": "application/vnd.github+json", "User-Agent": "nadia-compute"}
 
@@ -231,7 +243,10 @@ class BackendManager:
             chosen_asset: dict | None = None
             for rel in releases:
                 asset = _select_llama_cpp_asset(
-                    rel.get("assets", []), profile, prefer_vulkan=prefer_vulkan
+                    rel.get("assets", []),
+                    profile,
+                    prefer_vulkan=prefer_vulkan,
+                    gpu_variant=variant,
                 )
                 if asset is not None:
                     chosen_tag = str(rel.get("tag_name"))

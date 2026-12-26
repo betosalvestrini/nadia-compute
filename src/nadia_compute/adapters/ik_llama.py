@@ -75,11 +75,13 @@ class IkLlamaAdapter(BackendAdapter):
         dispatch: DispatchDecision,
         residency: ResidencyPlan,
     ) -> list[str]:
+        # Default to <=4 threads on CPU decode to avoid efficiency-core/bus contention.
+        thread_count = spec.threads or min(max(profile.physical_cores, 1), 4)
         args = [
             "-m",
             str(spec.model_path),
             "-t",
-            str(max(profile.physical_cores, 1)),
+            str(thread_count),
             "-c",
             str(spec.ctx_tokens),
             "-fa",

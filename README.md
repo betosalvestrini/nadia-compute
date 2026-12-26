@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo.jpg" alt="nadia-compute Pixel-Art Shiba Inu Logo" width="180" />
+</p>
+
 # nadia-compute
 
 **N.A.D.I.A. Layer 3 (Services 1 & 3) — Compute & Native Backend Adapters**

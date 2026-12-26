@@ -53,6 +53,7 @@ class BackendLaunchSpec(BaseModel):
     thinking_disabled: bool = True
     is_moe: bool = False
     disable_repack: bool = False
+    threads: int | None = None
     prompt: str | None = None
     max_tokens: int | None = None
 

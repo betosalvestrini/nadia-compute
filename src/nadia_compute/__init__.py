@@ -9,6 +9,12 @@ from nadia_compute.adapters.base import (
 from nadia_compute.adapters.bitnet import BitNetAdapter
 from nadia_compute.adapters.ik_llama import IkLlamaAdapter
 from nadia_compute.adapters.openset import BeeBitAdapter, OpensetAdapter
+from nadia_compute.adapters.qnn import (
+    QnnNpuAdapter,
+    is_qnn_runtime_ready,
+    run_qnn_prompt,
+    verify_qnn_htp_ep,
+)
 from nadia_compute.manager import BackendManager
 from nadia_compute.speculation import (
     SpeculationConfig,
@@ -28,7 +34,11 @@ __all__ = [
     "BitNetAdapter",
     "IkLlamaAdapter",
     "OpensetAdapter",
+    "QnnNpuAdapter",
     "SpeculationConfig",
     "SpeculationEngine",
     "TransactionalKvCheckpoint",
+    "is_qnn_runtime_ready",
+    "run_qnn_prompt",
+    "verify_qnn_htp_ep",
 ]
