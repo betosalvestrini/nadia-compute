@@ -266,6 +266,24 @@ def stream_qnn_prompt(
     template = detect_chat_template(Path(model_dir))
     full_prompt = format_qnn_messages(chat_messages, template=template)
 
+    # Guard legacy Qualcomm AI Hub QNN exports (onnxruntime-genai 0.6.x schema) before calling
+    # append_tokens(), preventing an opaque 500 dim-mismatch crash on newer onnxruntime-genai.
+    cfg_path = Path(model_dir) / "genai_config.json"
+    if cfg_path.is_file():
+        try:
+            cfg_data = json.loads(cfg_path.read_text(encoding="utf-8"))
+            past_key_fmt = (
+                cfg_data.get("model", {}).get("decoder", {}).get("inputs", {}).get("past_key_names")
+            )
+            if past_key_fmt == "past_key_%d_in":
+                raise ValueError(
+                    "Legacy Qualcomm QNN export ('past_key_%d_in') is incompatible with "
+                    f"onnxruntime-genai {getattr(og, '__version__', 'installed')}. "
+                    "Use 'qwen2.5-1.5b-qnn' for Hexagon NPU or 'llama-3.2-3b-q4' on CPU."
+                )
+        except json.JSONDecodeError:
+            pass
+
     input_tokens = tokenizer.encode(full_prompt)
     prompt_len = len(input_tokens)
     effective_prompt = max(prompt_len, win_size) if win_size > 0 else prompt_len
