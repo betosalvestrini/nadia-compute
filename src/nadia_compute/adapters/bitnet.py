@@ -89,7 +89,10 @@ class BitNetAdapter(BackendAdapter):
             "--port",
             str(port),
         ]
-        return cmd, {"OMP_PROC_BIND": "spread"}
+        env = {"OMP_PROC_BIND": "spread"}
+        if profile.os_name == "macos":
+            env["GGML_ACCELERATE"] = "1"
+        return cmd, env
 
     def build_chat_cmd(
         self,
@@ -114,4 +117,7 @@ class BitNetAdapter(BackendAdapter):
                 cmd.extend(["-n", str(spec.max_tokens)])
         else:
             cmd.append("-cnv")
-        return cmd, {"OMP_PROC_BIND": "spread"}
+        env = {"OMP_PROC_BIND": "spread"}
+        if profile.os_name == "macos":
+            env["GGML_ACCELERATE"] = "1"
+        return cmd, env

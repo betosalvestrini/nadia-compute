@@ -52,6 +52,12 @@ def _select_llama_cpp_asset(
             )
     elif profile.os_name == "linux":
         patterns = ["bin-ubuntu-x64.tar.gz", "bin-ubuntu-x64.zip"]
+    elif profile.os_name == "macos":
+        patterns = (
+            ["bin-macos-arm64.tar.gz", "bin-macos-arm64.zip"]
+            if is_arm64
+            else ["bin-macos-x64.tar.gz", "bin-macos-x64.zip"]
+        )
     else:
         return None
 

@@ -69,8 +69,12 @@ class BackendLaunchSpec(BaseModel):
     disable_repack: bool = False
     cache_prompt: bool = True
     cache_ram_mib: int = 512
+    cache_reuse_min: int = 256
+    no_warmup: bool = True
+    batch_size: int | None = None
     speculation: object | None = None
     slot_save_path: Path | None = None
+    rpc_peers: list[str] = Field(default_factory=list)
     threads: int | None = None
     prompt: str | None = None
     max_tokens: int | None = None

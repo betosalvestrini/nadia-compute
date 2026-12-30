@@ -57,7 +57,9 @@ class IkLlamaAdapter(BackendAdapter):
             configure.append("-DGGML_AVX512=ON")
 
         kinds = {acc.kind for acc in profile.accelerators}
-        if AcceleratorKind.VULKAN_IGPU in kinds or AcceleratorKind.DISCRETE_GPU in kinds:
+        if profile.os_name == "macos":
+            configure.append("-DGGML_METAL=ON")
+        elif AcceleratorKind.VULKAN_IGPU in kinds or AcceleratorKind.DISCRETE_GPU in kinds:
             configure.append("-DGGML_VULKAN=ON")
         elif AcceleratorKind.INTEL_SYCL in kinds:
             configure.append("-DGGML_SYCL=ON")
@@ -152,10 +154,18 @@ class IkLlamaAdapter(BackendAdapter):
             "--port",
             str(port),
         ]
+        if spec.cache_prompt and spec.cache_reuse_min > 0:
+            cmd.extend(["--cache-reuse", str(spec.cache_reuse_min)])
+        if spec.no_warmup:
+            cmd.append("--no-warmup")
+        if spec.batch_size is not None:
+            cmd.extend(["-b", str(spec.batch_size)])
         if isinstance(spec.speculation, SpeculationConfig):
             cmd.extend(build_llama_spec_args(spec.speculation))
         if spec.slot_save_path is not None:
             cmd.extend(["--slot-save-path", str(spec.slot_save_path)])
+        if spec.rpc_peers:
+            cmd.extend(["--rpc", ",".join(spec.rpc_peers)])
         return cmd, self._env()
 
     def build_chat_cmd(
