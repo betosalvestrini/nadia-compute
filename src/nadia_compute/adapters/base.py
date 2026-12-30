@@ -74,6 +74,7 @@ class BackendLaunchSpec(BaseModel):
     batch_size: int | None = None
     speculation: object | None = None
     slot_save_path: Path | None = None
+    mmproj_path: Path | None = None
     rpc_peers: list[str] = Field(default_factory=list)
     threads: int | None = None
     prompt: str | None = None

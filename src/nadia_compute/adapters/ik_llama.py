@@ -121,6 +121,9 @@ class IkLlamaAdapter(BackendAdapter):
             if residency.moe_cache_cpu_share is not None:
                 args.extend(["--moe-cache-cpu-share", str(residency.moe_cache_cpu_share)])
 
+        if spec.mmproj_path is not None:
+            args.extend(["--mmproj", str(spec.mmproj_path)])
+
         if spec.supports_thinking_toggle and spec.thinking_disabled:
             args.extend(["--reasoning-budget", "0"])
         return args
