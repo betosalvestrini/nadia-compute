@@ -51,7 +51,18 @@ def _select_llama_cpp_asset(
                 else ["bin-win-cpu-x64.zip", "bin-win-avx2-x64.zip", "bin-win-noavx-x64.zip"]
             )
     elif profile.os_name == "linux":
-        patterns = ["bin-ubuntu-x64.tar.gz", "bin-ubuntu-x64.zip"]
+        if variant == "vulkan":
+            patterns = (
+                ["bin-ubuntu-vulkan-arm64.tar.gz", "bin-ubuntu-arm64.tar.gz"]
+                if is_arm64
+                else ["bin-ubuntu-vulkan-x64.tar.gz", "bin-ubuntu-x64.tar.gz", "bin-ubuntu-x64.zip"]
+            )
+        else:
+            patterns = (
+                ["bin-ubuntu-arm64.tar.gz"]
+                if is_arm64
+                else ["bin-ubuntu-x64.tar.gz", "bin-ubuntu-x64.zip"]
+            )
     elif profile.os_name == "macos":
         patterns = (
             ["bin-macos-arm64.tar.gz", "bin-macos-arm64.zip"]

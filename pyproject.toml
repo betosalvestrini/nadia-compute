@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nadia-compute"
-version = "0.5.1"
+version = "0.5.2"
 description = "N.A.D.I.A. Layer 3 (Services 1 & 3): Native inference backend adapters, prebuilt llama.cpp installer, and speculation contracts."
 readme = "README.md"
 license = { file = "LICENSE" }

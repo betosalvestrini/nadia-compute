@@ -28,7 +28,7 @@ from nadia_compute.speculation import (
     build_llama_spec_args,
 )
 
-__version__ = "0.5.1"
+__version__ = "0.5.2"
 
 __all__ = [
     "BackendAdapter",

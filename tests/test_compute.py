@@ -401,3 +401,34 @@ def test_extract_archive_flat_nested_tarball_and_flat_zip(tmp_path: Path) -> Non
     assert (win_dir / "llama-server.exe").read_bytes() == b"win-srv"
     assert (win_dir / "llama-cli.exe").read_bytes() == b"win-cli"
     assert not (win_dir / ".extract_tmp").exists()
+
+
+def test_linux_vulkan_asset_selection() -> None:
+    from nadia_compute.manager import _select_llama_cpp_asset
+
+    assets = [
+        {"name": "llama-b13858-bin-ubuntu-x64.tar.gz", "browser_download_url": "https://x/cpu"},
+        {
+            "name": "llama-b13858-bin-ubuntu-vulkan-x64.tar.gz",
+            "browser_download_url": "https://x/vk",
+        },
+        {
+            "name": "llama-b13858-bin-ubuntu-vulkan-arm64.tar.gz",
+            "browser_download_url": "https://x/vk-arm",
+        },
+    ]
+    x64_linux = simulate_profile(16, StorageClass.NVME, channels=2, os_name="linux").model_copy(
+        update={"arch": "x86_64"}
+    )
+    chosen_vk = _select_llama_cpp_asset(assets, x64_linux, gpu_variant="vulkan")
+    assert chosen_vk is not None
+    assert chosen_vk["name"] == "llama-b13858-bin-ubuntu-vulkan-x64.tar.gz"
+    chosen_cpu = _select_llama_cpp_asset(assets, x64_linux, gpu_variant="cpu")
+    assert chosen_cpu is not None and chosen_cpu["name"] == "llama-b13858-bin-ubuntu-x64.tar.gz"
+
+    arm_linux = x64_linux.model_copy(update={"arch": "aarch64"})
+    chosen_arm_vk = _select_llama_cpp_asset(assets, arm_linux, prefer_vulkan=True)
+    assert (
+        chosen_arm_vk is not None
+        and chosen_arm_vk["name"] == "llama-b13858-bin-ubuntu-vulkan-arm64.tar.gz"
+    )
