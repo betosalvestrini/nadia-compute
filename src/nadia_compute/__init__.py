@@ -20,7 +20,7 @@ from nadia_compute.adapters.qnn import (
     stream_qnn_prompt,
     verify_qnn_htp_ep,
 )
-from nadia_compute.manager import BackendManager
+from nadia_compute.manager import ACCELERATOR_BACKEND_MATRIX, BackendManager
 from nadia_compute.speculation import (
     SpeculationConfig,
     SpeculationEngine,
@@ -28,9 +28,10 @@ from nadia_compute.speculation import (
     build_llama_spec_args,
 )
 
-__version__ = "0.5.2"
+__version__ = "0.5.3"
 
 __all__ = [
+    "ACCELERATOR_BACKEND_MATRIX",
     "BackendAdapter",
     "BackendCapabilities",
     "BackendLaunchSpec",

@@ -432,3 +432,51 @@ def test_linux_vulkan_asset_selection() -> None:
         chosen_arm_vk is not None
         and chosen_arm_vk["name"] == "llama-b13858-bin-ubuntu-vulkan-arm64.tar.gz"
     )
+
+
+def test_cross_vendor_asset_selection_amd_intel_apple_qualcomm_nvidia() -> None:
+    from nadia_compute import ACCELERATOR_BACKEND_MATRIX
+    from nadia_compute.manager import _select_llama_cpp_asset
+
+    assets = [
+        {"name": "cudart-llama-b13858-bin-ubuntu-cuda-12.8-x64.tar.gz"},
+        {"name": "llama-b13858-bin-ubuntu-cuda-12.8-x64.tar.gz"},
+        {"name": "llama-b13858-bin-ubuntu-sycl-x64.tar.gz"},
+        {"name": "llama-b13858-bin-ubuntu-openvino-2026.5.1-x64.tar.gz"},
+        {"name": "llama-b13858-bin-linux-arm64-snapdragon.tar.gz"},
+        {"name": "llama-b13858-bin-win-rocm-10.0-x64.zip"},
+        {"name": "llama-b13858-bin-win-sycl-x64.zip"},
+        {"name": "llama-b13858-bin-win-openvino-2026.5.1-x64.zip"},
+        {"name": "llama-b13858-bin-macos-arm64.tar.gz"},
+    ]
+    base = simulate_profile(16, StorageClass.NVME, channels=2, os_name="linux")
+    lin_x64 = base.model_copy(update={"os_name": "linux", "arch": "x86_64"})
+    lin_arm = base.model_copy(update={"os_name": "linux", "arch": "aarch64"})
+    win_x64 = base.model_copy(update={"os_name": "windows", "arch": "AMD64"})
+    mac_arm = base.model_copy(update={"os_name": "macos", "arch": "arm64"})
+
+    assert _select_llama_cpp_asset(assets, lin_x64, gpu_variant="cuda")["name"] == (
+        "llama-b13858-bin-ubuntu-cuda-12.8-x64.tar.gz"
+    )
+    assert _select_llama_cpp_asset(assets, lin_x64, gpu_variant="sycl")["name"] == (
+        "llama-b13858-bin-ubuntu-sycl-x64.tar.gz"
+    )
+    assert _select_llama_cpp_asset(assets, lin_x64, gpu_variant="openvino")["name"] == (
+        "llama-b13858-bin-ubuntu-openvino-2026.5.1-x64.tar.gz"
+    )
+    assert _select_llama_cpp_asset(assets, lin_arm, gpu_variant="snapdragon")["name"] == (
+        "llama-b13858-bin-linux-arm64-snapdragon.tar.gz"
+    )
+    assert _select_llama_cpp_asset(assets, win_x64, gpu_variant="rocm")["name"] == (
+        "llama-b13858-bin-win-rocm-10.0-x64.zip"
+    )
+    assert _select_llama_cpp_asset(assets, win_x64, gpu_variant="sycl")["name"] == (
+        "llama-b13858-bin-win-sycl-x64.zip"
+    )
+    assert _select_llama_cpp_asset(assets, win_x64, gpu_variant="openvino")["name"] == (
+        "llama-b13858-bin-win-openvino-2026.5.1-x64.zip"
+    )
+    assert _select_llama_cpp_asset(assets, mac_arm, gpu_variant="metal")["name"] == (
+        "llama-b13858-bin-macos-arm64.tar.gz"
+    )
+    assert set(ACCELERATOR_BACKEND_MATRIX) >= {"amd", "intel", "apple", "qualcomm", "nvidia"}

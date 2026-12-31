@@ -24,6 +24,45 @@ def default_nadia_home() -> Path:
     return Path(os.environ.get("NADIA_HOME", Path.home() / ".nadia"))
 
 
+ACCELERATOR_BACKEND_MATRIX: dict[str, dict[str, str]] = {
+    "amd": {
+        "cpu": "verified (AVX-512/AVX2 via ik_llama)",
+        "gpu": "verified (Vulkan RADV/AMDVLK on Linux/Win; Windows ROCm prebuilt available)",
+        "npu": "planned (amdxdna detected by nadia-profiler; no llama.cpp/XDNA adapter yet)",
+    },
+    "intel": {
+        "cpu": "supported (AVX2/AVX-512 via ik_llama)",
+        "gpu": "prebuilt_available (SYCL, OpenVINO, Vulkan on Linux/Windows x64)",
+        "npu": "prebuilt_available (OpenVINO prebuilt on Linux/Windows x64)",
+    },
+    "apple": {
+        "cpu": "implemented (Accelerate flags; physical macOS HW verification pending)",
+        "gpu": "implemented (Metal via bin-macos-arm64; physical macOS HW verification pending)",
+        "npu": "planned (Apple Neural Engine; no native llama.cpp ANE path)",
+    },
+    "qualcomm": {
+        "cpu": "verified (NEON via ik_llama)",
+        "gpu": "verified (OpenCL Adreno on Windows ARM64; Snapdragon Linux/Android prebuilts)",
+        "npu": "verified (Hexagon QNN HTP via onnxruntime-qnn on Windows ARM64)",
+    },
+    "nvidia": {
+        "cpu": "supported",
+        "gpu": "prebuilt_available (CUDA 12.x/13.x & Vulkan on Linux/Windows)",
+        "npu": "n/a",
+    },
+}
+
+_GPU_SUBDIRS: tuple[str, ...] = (
+    "ik_llama_opencl_adreno",
+    "ik_llama_vulkan",
+    "ik_llama_rocm",
+    "ik_llama_sycl",
+    "ik_llama_openvino",
+    "ik_llama_cuda",
+    "ik_llama_snapdragon",
+)
+
+
 def _select_llama_cpp_asset(
     assets: list[dict],
     profile: HardwareProfile,
@@ -40,29 +79,62 @@ def _select_llama_cpp_asset(
         if is_arm64:
             if variant == "opencl-adreno":
                 patterns = ["bin-win-opencl-adreno-arm64.zip", "bin-win-vulkan-arm64.zip"]
+            elif variant == "cuda":
+                patterns = ["bin-win-cuda-13", "bin-win-cuda-12", "bin-win-cpu-arm64.zip"]
             elif variant == "vulkan":
                 patterns = ["bin-win-vulkan-arm64.zip", "bin-win-cpu-arm64.zip"]
             else:
                 patterns = ["bin-win-cpu-arm64.zip", "bin-win-vulkan-arm64.zip"]
         else:
-            patterns = (
-                ["bin-win-vulkan-x64.zip", "bin-win-cpu-x64.zip"]
-                if variant == "vulkan"
-                else ["bin-win-cpu-x64.zip", "bin-win-avx2-x64.zip", "bin-win-noavx-x64.zip"]
-            )
+            if variant == "rocm":
+                patterns = ["bin-win-rocm-", "bin-win-vulkan-x64.zip", "bin-win-cpu-x64.zip"]
+            elif variant == "sycl":
+                patterns = ["bin-win-sycl-x64.zip", "bin-win-vulkan-x64.zip", "bin-win-cpu-x64.zip"]
+            elif variant == "openvino":
+                patterns = ["bin-win-openvino-", "bin-win-vulkan-x64.zip", "bin-win-cpu-x64.zip"]
+            elif variant == "cuda":
+                patterns = ["bin-win-cuda-13", "bin-win-cuda-12", "bin-win-cpu-x64.zip"]
+            elif variant == "vulkan":
+                patterns = ["bin-win-vulkan-x64.zip", "bin-win-cpu-x64.zip"]
+            else:
+                patterns = ["bin-win-cpu-x64.zip", "bin-win-avx2-x64.zip", "bin-win-noavx-x64.zip"]
     elif profile.os_name == "linux":
-        if variant == "vulkan":
-            patterns = (
-                ["bin-ubuntu-vulkan-arm64.tar.gz", "bin-ubuntu-arm64.tar.gz"]
-                if is_arm64
-                else ["bin-ubuntu-vulkan-x64.tar.gz", "bin-ubuntu-x64.tar.gz", "bin-ubuntu-x64.zip"]
-            )
+        if is_arm64:
+            if variant == "snapdragon":
+                patterns = ["bin-linux-arm64-snapdragon.tar.gz", "bin-ubuntu-arm64.tar.gz"]
+            elif variant == "cuda":
+                patterns = ["bin-ubuntu-cuda-13", "bin-ubuntu-arm64.tar.gz"]
+            elif variant == "vulkan":
+                patterns = ["bin-ubuntu-vulkan-arm64.tar.gz", "bin-ubuntu-arm64.tar.gz"]
+            else:
+                patterns = ["bin-ubuntu-arm64.tar.gz"]
         else:
-            patterns = (
-                ["bin-ubuntu-arm64.tar.gz"]
-                if is_arm64
-                else ["bin-ubuntu-x64.tar.gz", "bin-ubuntu-x64.zip"]
-            )
+            if variant == "sycl":
+                patterns = [
+                    "bin-ubuntu-sycl-x64.tar.gz",
+                    "bin-ubuntu-vulkan-x64.tar.gz",
+                    "bin-ubuntu-x64.tar.gz",
+                ]
+            elif variant == "openvino":
+                patterns = [
+                    "bin-ubuntu-openvino-",
+                    "bin-ubuntu-vulkan-x64.tar.gz",
+                    "bin-ubuntu-x64.tar.gz",
+                ]
+            elif variant == "cuda":
+                patterns = [
+                    "bin-ubuntu-cuda-12",
+                    "bin-ubuntu-cuda-13",
+                    "bin-ubuntu-x64.tar.gz",
+                ]
+            elif variant == "vulkan":
+                patterns = [
+                    "bin-ubuntu-vulkan-x64.tar.gz",
+                    "bin-ubuntu-x64.tar.gz",
+                    "bin-ubuntu-x64.zip",
+                ]
+            else:
+                patterns = ["bin-ubuntu-x64.tar.gz", "bin-ubuntu-x64.zip"]
     elif profile.os_name == "macos":
         patterns = (
             ["bin-macos-arm64.tar.gz", "bin-macos-arm64.zip"]
@@ -75,7 +147,16 @@ def _select_llama_cpp_asset(
     for pat in patterns:
         for asset in assets:
             name = str(asset.get("name", ""))
-            if pat in name.lower():
+            low = name.lower()
+            if pat in low:
+                # Avoid matching CUDA runtime sidecars ("cudart-...") instead of llama binaries.
+                if low.startswith("cudart-"):
+                    continue
+                # Ensure x64/arm64 arch matches when pattern omits suffix (e.g. bin-ubuntu-cuda-12).
+                if is_arm64 and "x64" in low and "arm64" not in low:
+                    continue
+                if not is_arm64 and "arm64" in low and "x64" not in low:
+                    continue
                 return asset
     return None
 
@@ -136,10 +217,7 @@ class BackendManager:
     def _search_dirs_for(self, name: str, prefer_gpu: bool = False) -> list[Path]:
         """Include managed per-backend bin dirs and CMake/Cargo build outputs."""
         if name == "ik_llama":
-            gpu_dirs = [
-                self.bin_dir / "ik_llama_opencl_adreno",
-                self.bin_dir / "ik_llama_vulkan",
-            ]
+            gpu_dirs = [self.bin_dir / sub for sub in _GPU_SUBDIRS]
             cpu_dirs = [self.bin_dir / "ik_llama"]
             ordered = [*gpu_dirs, *cpu_dirs] if prefer_gpu else [*cpu_dirs, *gpu_dirs]
         else:
