@@ -7,6 +7,7 @@ from nadia_compute.adapters.base import (
     BackendStatus,
 )
 from nadia_compute.adapters.bitnet import BitNetAdapter
+from nadia_compute.adapters.flm import FastFlowLmAdapter
 from nadia_compute.adapters.ik_llama import IkLlamaAdapter
 from nadia_compute.adapters.openset import BeeBitAdapter, OpensetAdapter
 from nadia_compute.adapters.qnn import (
@@ -28,7 +29,7 @@ from nadia_compute.speculation import (
     build_llama_spec_args,
 )
 
-__version__ = "0.5.4"
+__version__ = "0.5.5"
 
 __all__ = [
     "ACCELERATOR_BACKEND_MATRIX",
@@ -39,6 +40,7 @@ __all__ = [
     "BackendStatus",
     "BeeBitAdapter",
     "BitNetAdapter",
+    "FastFlowLmAdapter",
     "IkLlamaAdapter",
     "OpensetAdapter",
     "QnnNpuAdapter",

@@ -480,3 +480,34 @@ def test_cross_vendor_asset_selection_amd_intel_apple_qualcomm_nvidia() -> None:
         "llama-b13858-bin-macos-arm64.tar.gz"
     )
     assert set(ACCELERATOR_BACKEND_MATRIX) >= {"amd", "intel", "apple", "qualcomm", "nvidia"}
+
+
+def test_fastflowlm_adapter_and_registry(tmp_path: Path) -> None:
+    from nadia_compute import FastFlowLmAdapter
+
+    adapter = FastFlowLmAdapter()
+    assert adapter.name == "flm"
+    assert adapter.capabilities.supports_npu_prefill is True
+    assert adapter.capabilities.supports_gguf is False
+
+    mgr = BackendManager(nadia_home=tmp_path)
+    assert isinstance(mgr.get("flm"), FastFlowLmAdapter)
+
+    profile = simulate_profile(32, StorageClass.NVME, channels=2, os_name="linux")
+    budget = compute_memory_budget(profile)
+    dispatch = plan_dispatch(profile, "flm")
+    residency = plan_residency(profile, budget, disk_gb=2.5, active_ram_gb=3.0, is_moe=False)
+    spec = BackendLaunchSpec(
+        model_id="qwen3.5:4b",
+        model_path=Path("/models/qwen3.5"),
+        binary_path="/usr/bin/flm",
+        ctx_tokens=4096,
+    )
+    srv_cmd, srv_env = adapter.build_server_cmd(spec, profile, dispatch, residency, port=8081)
+    chat_cmd, chat_env = adapter.build_chat_cmd(spec, profile, dispatch, residency)
+    assert srv_cmd == ["/usr/bin/flm", "serve", "qwen3.5:4b", "--port", "8081"]
+    assert srv_env == {}
+    assert chat_cmd == ["/usr/bin/flm", "run", "qwen3.5:4b"]
+    assert chat_env == {}
+    with pytest.raises(RuntimeError, match="XDNA 2"):
+        adapter.build_commands(profile, tmp_path)

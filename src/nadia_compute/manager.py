@@ -15,6 +15,7 @@ from nadia_profiler import HardwareProfile
 
 from nadia_compute.adapters.base import BackendAdapter, BackendStatus, RunMode
 from nadia_compute.adapters.bitnet import BitNetAdapter
+from nadia_compute.adapters.flm import FastFlowLmAdapter
 from nadia_compute.adapters.ik_llama import IkLlamaAdapter
 from nadia_compute.adapters.openset import BeeBitAdapter, OpensetAdapter
 from nadia_compute.adapters.qnn import QnnNpuAdapter
@@ -28,7 +29,10 @@ ACCELERATOR_BACKEND_MATRIX: dict[str, dict[str, str]] = {
     "amd": {
         "cpu": "verified (AVX-512/AVX2 via ik_llama)",
         "gpu": "verified (Vulkan RADV/AMDVLK on Linux/Win; Windows ROCm prebuilt available)",
-        "npu": "planned (amdxdna detected by nadia-profiler; no llama.cpp/XDNA adapter yet)",
+        "npu": (
+            "XDNA 2 (1022:17f0): FastFlowLM (flm) adapter implemented (HW verification pending); "
+            "XDNA 1 (1022:1502): detected honestly, unsupported for Linux LLM offload"
+        ),
     },
     "intel": {
         "cpu": "supported (AVX2/AVX-512 via ik_llama)",
@@ -199,6 +203,7 @@ class BackendManager:
         self._adapters: dict[str, BackendAdapter] = {
             "ik_llama": IkLlamaAdapter(),
             "qnn": QnnNpuAdapter(),
+            "flm": FastFlowLmAdapter(),
             "bitnet": BitNetAdapter(),
             "openset": OpensetAdapter(),
             "beebit": BeeBitAdapter(),
