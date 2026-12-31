@@ -69,6 +69,33 @@ def _select_llama_cpp_asset(
     return None
 
 
+def _extract_archive_flat(archive_path: Path, install_dir: Path) -> None:
+    """Extract a zip/tar archive into install_dir, flattening a single top-level dir."""
+    staging = install_dir / ".extract_tmp"
+    if staging.exists():
+        shutil.rmtree(staging)
+    staging.mkdir(parents=True, exist_ok=True)
+    try:
+        if archive_path.suffix == ".zip":
+            with zipfile.ZipFile(archive_path) as zf:
+                zf.extractall(staging)
+        else:
+            with tarfile.open(archive_path) as tf:
+                tf.extractall(staging)
+
+        entries = list(staging.iterdir())
+        src_root = entries[0] if len(entries) == 1 and entries[0].is_dir() else staging
+        for child in src_root.iterdir():
+            dest = install_dir / child.name
+            if dest.is_symlink() or dest.is_file():
+                dest.unlink()
+            elif dest.is_dir():
+                shutil.rmtree(dest)
+            shutil.move(str(child), str(dest))
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+
+
 class BackendManager:
     """Discovers, registers, builds, and installs native inference runtimes."""
 
@@ -309,12 +336,7 @@ class BackendManager:
                     for chunk in stream.iter_bytes(chunk_size=1024 * 256):
                         fh.write(chunk)
 
-        if archive_path.suffix == ".zip":
-            with zipfile.ZipFile(archive_path) as zf:
-                zf.extractall(install_dir)
-        else:
-            with tarfile.open(archive_path) as tf:
-                tf.extractall(install_dir)
+        _extract_archive_flat(archive_path, install_dir)
         archive_path.unlink(missing_ok=True)
 
         # Register the directory so both llama-server and llama-cli resolve cleanly.

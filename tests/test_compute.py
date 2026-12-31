@@ -356,3 +356,48 @@ def test_ik_llama_opencl_moe_omits_moe_cache_mib_keeps_cpu_moe() -> None:
     vk_cmd, _ = adapter.build_server_cmd(vk_spec, profile, dispatch, residency)
     assert "--cpu-moe" in vk_cmd
     assert "--moe-cache-mib" in vk_cmd
+
+
+def test_extract_archive_flat_nested_tarball_and_flat_zip(tmp_path: Path) -> None:
+    import io
+    import tarfile
+    import zipfile
+
+    from nadia_compute.manager import _extract_archive_flat
+
+    # Nested single top-level directory (like llama-b13852-bin-ubuntu-x64.tar.gz)
+    tar_path = tmp_path / "llama-b13852-bin-ubuntu-x64.tar.gz"
+    with tarfile.open(tar_path, "w:gz") as tf:
+        for name, data in [
+            ("llama-b13852/llama-server", b"srv"),
+            ("llama-b13852/llama-cli", b"cli"),
+            ("llama-b13852/libggml.so.1", b"lib"),
+        ]:
+            info = tarfile.TarInfo(name=name)
+            info.size = len(data)
+            info.mode = 0o755
+            tf.addfile(info, io.BytesIO(data))
+
+    install_dir = tmp_path / "bin" / "ik_llama"
+    install_dir.mkdir(parents=True)
+    _extract_archive_flat(tar_path, install_dir)
+
+    assert (install_dir / "llama-server").read_bytes() == b"srv"
+    assert (install_dir / "llama-cli").read_bytes() == b"cli"
+    assert (install_dir / "libggml.so.1").read_bytes() == b"lib"
+    assert not (install_dir / "llama-b13852").exists()
+    assert not (install_dir / ".extract_tmp").exists()
+
+    # Flat zip (Windows release style) should still extract directly
+    zip_path = tmp_path / "llama-b13852-bin-win-cpu-x64.zip"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr("llama-server.exe", b"win-srv")
+        zf.writestr("llama-cli.exe", b"win-cli")
+
+    win_dir = tmp_path / "bin" / "ik_llama_win"
+    win_dir.mkdir(parents=True)
+    _extract_archive_flat(zip_path, win_dir)
+
+    assert (win_dir / "llama-server.exe").read_bytes() == b"win-srv"
+    assert (win_dir / "llama-cli.exe").read_bytes() == b"win-cli"
+    assert not (win_dir / ".extract_tmp").exists()

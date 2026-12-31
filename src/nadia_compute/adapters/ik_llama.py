@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 from nadia_profiler import AcceleratorKind, HardwareProfile
@@ -14,6 +15,33 @@ from nadia_compute.adapters.base import (
     ResidencyLike,
 )
 from nadia_compute.speculation import SpeculationConfig, build_llama_spec_args
+
+_LOAD_MODE_CACHE: dict[str, bool] = {}
+
+
+def _binary_supports_load_mode(binary_path: str | None) -> bool:
+    """Return True if llama-server exposes --load-mode (llama.cpp >= b13852)."""
+    if not binary_path:
+        return False
+    key = str(binary_path)
+    if key in _LOAD_MODE_CACHE:
+        return _LOAD_MODE_CACHE[key]
+    p = Path(key)
+    if not p.is_file():
+        return False
+    try:
+        proc = subprocess.run(
+            [str(p), "--help"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        supported = "--load-mode" in (proc.stdout + proc.stderr)
+    except (OSError, subprocess.SubprocessError):
+        supported = False
+    _LOAD_MODE_CACHE[key] = supported
+    return supported
 
 
 class IkLlamaAdapter(BackendAdapter):
@@ -102,7 +130,12 @@ class IkLlamaAdapter(BackendAdapter):
             str(dispatch.gpu_layers),
         ]
         if residency.use_mlock:
-            args.append("--mlock")
+            # llama.cpp >= b13852 replaced --mlock with --load-mode mmap+mlock.
+            # Probe --help when a binary path is known so older builds keep --mlock.
+            if _binary_supports_load_mode(spec.binary_path):
+                args.extend(["--load-mode", "mmap+mlock"])
+            else:
+                args.append("--mlock")
 
         if spec.disable_repack:
             args.append("--no-repack")
