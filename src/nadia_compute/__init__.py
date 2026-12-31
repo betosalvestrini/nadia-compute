@@ -28,7 +28,7 @@ from nadia_compute.speculation import (
     build_llama_spec_args,
 )
 
-__version__ = "0.5.3"
+__version__ = "0.5.4"
 
 __all__ = [
     "ACCELERATOR_BACKEND_MATRIX",

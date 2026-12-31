@@ -428,12 +428,15 @@ class BackendManager:
         _extract_archive_flat(archive_path, install_dir)
         archive_path.unlink(missing_ok=True)
 
-        # Register the directory so both llama-server and llama-cli resolve cleanly.
-        self.register_binary("ik_llama", str(install_dir))
+        # Only register the default override for CPU installs so GPU variants
+        # (ik_llama_vulkan, ik_llama_opencl_adreno, etc.) never hijack CPU runs.
+        if variant == "cpu":
+            self.register_binary("ik_llama", str(install_dir))
+        prefer_gpu = variant != "cpu"
         return {
             "tag": chosen_tag,
             "asset": asset_name,
             "install_dir": str(install_dir),
-            "server": self.resolve_binary("ik_llama", mode="serve") or "",
-            "cli": self.resolve_binary("ik_llama", mode="chat") or "",
+            "server": self.resolve_binary("ik_llama", mode="serve", prefer_gpu=prefer_gpu) or "",
+            "cli": self.resolve_binary("ik_llama", mode="chat", prefer_gpu=prefer_gpu) or "",
         }
