@@ -16,32 +16,32 @@ from nadia_compute.adapters.base import (
 )
 from nadia_compute.speculation import SpeculationConfig, build_llama_spec_args
 
-_LOAD_MODE_CACHE: dict[str, bool] = {}
+_BINARY_HELP_CACHE: dict[str, str] = {}
 
 
-def _binary_supports_load_mode(binary_path: str | None) -> bool:
-    """Return True if llama-server exposes --load-mode (llama.cpp >= b13852)."""
-    if not binary_path:
+def _binary_supports_flag(binary_path: str | None, flag: str) -> bool:
+    """Return True if the llama.cpp binary exposes ``flag`` in ``--help``."""
+    if not binary_path or not flag:
         return False
     key = str(binary_path)
-    if key in _LOAD_MODE_CACHE:
-        return _LOAD_MODE_CACHE[key]
-    p = Path(key)
-    if not p.is_file():
-        return False
-    try:
-        proc = subprocess.run(
-            [str(p), "--help"],
-            capture_output=True,
-            text=True,
-            timeout=5,
-            check=False,
-        )
-        supported = "--load-mode" in (proc.stdout + proc.stderr)
-    except (OSError, subprocess.SubprocessError):
-        supported = False
-    _LOAD_MODE_CACHE[key] = supported
-    return supported
+    help_text = _BINARY_HELP_CACHE.get(key)
+    if help_text is None:
+        p = Path(key)
+        if not p.is_file():
+            return False
+        try:
+            proc = subprocess.run(
+                [str(p), "--help"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            help_text = proc.stdout + proc.stderr
+        except (OSError, subprocess.SubprocessError):
+            help_text = ""
+        _BINARY_HELP_CACHE[key] = help_text
+    return flag in help_text
 
 
 class IkLlamaAdapter(BackendAdapter):
@@ -113,6 +113,7 @@ class IkLlamaAdapter(BackendAdapter):
         # Measured sweet spot on 8-core Snapdragon X Plus: -t 6 beats -t 4 (+35% pp / +9.5% tg)
         # and avoids the decode dip seen at -t 8 with quantized KV.
         thread_count = spec.threads or min(max(profile.physical_cores, 1), 6)
+        batch_threads = min(max(profile.logical_cores, thread_count), 12)
         args = [
             "-m",
             str(spec.model_path),
@@ -129,16 +130,21 @@ class IkLlamaAdapter(BackendAdapter):
             "-ngl",
             str(dispatch.gpu_layers),
         ]
+        if spec.threads is None and batch_threads > thread_count:
+            args.extend(["-tb", str(batch_threads)])
         if residency.use_mlock:
             # llama.cpp >= b13852 replaced --mlock with --load-mode mmap+mlock.
             # Probe --help when a binary path is known so older builds keep --mlock.
-            if _binary_supports_load_mode(spec.binary_path):
+            if _binary_supports_flag(spec.binary_path, "--load-mode"):
                 args.extend(["--load-mode", "mmap+mlock"])
             else:
                 args.append("--mlock")
 
         if spec.disable_repack:
             args.append("--no-repack")
+
+        if spec.lazy_ple_tensors and _binary_supports_flag(spec.binary_path, "--lazy-mode"):
+            args.extend(["--lazy-mode", "on"])
 
         if getattr(residency, "cpu_moe", False):
             args.append("--cpu-moe")

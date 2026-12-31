@@ -67,6 +67,7 @@ class BackendLaunchSpec(BaseModel):
     thinking_disabled: bool = True
     is_moe: bool = False
     disable_repack: bool = False
+    lazy_ple_tensors: bool = False
     cache_prompt: bool = True
     cache_ram_mib: int = 512
     cache_reuse_min: int = 256

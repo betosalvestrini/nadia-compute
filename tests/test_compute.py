@@ -511,3 +511,53 @@ def test_fastflowlm_adapter_and_registry(tmp_path: Path) -> None:
     assert chat_env == {}
     with pytest.raises(RuntimeError, match="XDNA 2"):
         adapter.build_commands(profile, tmp_path)
+
+
+def test_ik_llama_batch_threads_and_lazy_mode_gating() -> None:
+    from nadia_compute.adapters import ik_llama as ik_mod
+
+    adapter = IkLlamaAdapter()
+    smt_profile = simulate_profile(16, StorageClass.NVME, channels=2, os_name="linux").model_copy(
+        update={"physical_cores": 6, "logical_cores": 12}
+    )
+    budget = compute_memory_budget(smt_profile)
+    dispatch = plan_dispatch(smt_profile, "ik_llama")
+    residency = plan_residency(smt_profile, budget, disk_gb=2.5, active_ram_gb=3.0, is_moe=False)
+
+    fake_bin = "/fake/llama-server-lazy"
+    ik_mod._BINARY_HELP_CACHE[fake_bin] = "--lazy-mode --load-mode"
+    try:
+        spec = BackendLaunchSpec(
+            model_id="gemma-4-e2b",
+            model_path=Path("/models/gemma-4-e2b.gguf"),
+            binary_path=fake_bin,
+            ctx_tokens=4096,
+            lazy_ple_tensors=True,
+        )
+        cmd, _ = adapter.build_server_cmd(spec, smt_profile, dispatch, residency)
+        assert cmd[cmd.index("-t") + 1] == "6"
+        assert cmd[cmd.index("-tb") + 1] == "12"
+        assert cmd[cmd.index("--lazy-mode") + 1] == "on"
+
+        # Explicit threads disables automatic -tb split
+        spec_explicit = spec.model_copy(update={"threads": 4})
+        cmd_explicit, _ = adapter.build_server_cmd(spec_explicit, smt_profile, dispatch, residency)
+        assert cmd_explicit[cmd_explicit.index("-t") + 1] == "4"
+        assert "-tb" not in cmd_explicit
+
+        # No SMT (logical == physical) omits -tb
+        nosmt_profile = smt_profile.model_copy(update={"logical_cores": 6})
+        cmd_nosmt, _ = adapter.build_server_cmd(spec, nosmt_profile, dispatch, residency)
+        assert "-tb" not in cmd_nosmt
+
+        # Binary without --lazy-mode omits the flag
+        fake_old = "/fake/llama-server-old"
+        ik_mod._BINARY_HELP_CACHE[fake_old] = "--mlock"
+        try:
+            spec_old = spec.model_copy(update={"binary_path": fake_old})
+            cmd_old, _ = adapter.build_server_cmd(spec_old, smt_profile, dispatch, residency)
+            assert "--lazy-mode" not in cmd_old
+        finally:
+            ik_mod._BINARY_HELP_CACHE.pop(fake_old, None)
+    finally:
+        ik_mod._BINARY_HELP_CACHE.pop(fake_bin, None)
