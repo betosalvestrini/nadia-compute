@@ -163,6 +163,9 @@ class IkLlamaAdapter(BackendAdapter):
         if spec.mmproj_path is not None:
             args.extend(["--mmproj", str(spec.mmproj_path)])
 
+        if spec.lora_path is not None:
+            args.extend(["--lora", str(spec.lora_path)])
+
         if spec.supports_thinking_toggle and spec.thinking_disabled:
             args.extend(["--reasoning-budget", "0"])
         return args
