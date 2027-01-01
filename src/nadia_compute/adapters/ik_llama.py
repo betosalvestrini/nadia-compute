@@ -139,6 +139,8 @@ class IkLlamaAdapter(BackendAdapter):
                 args.extend(["--load-mode", "mmap+mlock"])
             else:
                 args.append("--mlock")
+        elif spec.load_mode and _binary_supports_flag(spec.binary_path, "--load-mode"):
+            args.extend(["--load-mode", spec.load_mode])
 
         if spec.disable_repack:
             args.append("--no-repack")

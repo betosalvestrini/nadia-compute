@@ -561,3 +561,46 @@ def test_ik_llama_batch_threads_and_lazy_mode_gating() -> None:
             ik_mod._BINARY_HELP_CACHE.pop(fake_old, None)
     finally:
         ik_mod._BINARY_HELP_CACHE.pop(fake_bin, None)
+
+
+def test_ik_llama_load_mode_gating() -> None:
+    from nadia_compute.adapters import ik_llama as ik_mod
+
+    adapter = IkLlamaAdapter()
+    profile = simulate_profile(16, StorageClass.NVME, channels=2, os_name="windows")
+    dispatch = plan_dispatch(profile, "ik_llama")
+    budget = compute_memory_budget(profile)
+    residency = plan_residency(profile, budget, disk_gb=5.0, active_ram_gb=6.0, is_moe=False)
+    res_no_mlock = residency.model_copy(update={"use_mlock": False})
+    res_mlock = residency.model_copy(update={"use_mlock": True})
+
+    fake_new = "/fake/llama-server-lm"
+    fake_old = "/fake/llama-server-nolm"
+    ik_mod._BINARY_HELP_CACHE[fake_new] = "--load-mode --lazy-mode"
+    ik_mod._BINARY_HELP_CACHE[fake_old] = "--mlock"
+    try:
+        spec_none = BackendLaunchSpec(
+            model_id="ajax-9b-q4",
+            model_path=Path("/models/ajax.gguf"),
+            binary_path=fake_new,
+            ctx_tokens=4096,
+            load_mode="none",
+        )
+        cmd_new, _ = adapter.build_server_cmd(spec_none, profile, dispatch, res_no_mlock)
+        assert cmd_new[cmd_new.index("--load-mode") + 1] == "none"
+
+        # Older binary without --load-mode omits the flag
+        cmd_old, _ = adapter.build_server_cmd(
+            spec_none.model_copy(update={"binary_path": fake_old}),
+            profile,
+            dispatch,
+            res_no_mlock,
+        )
+        assert "--load-mode" not in cmd_old
+
+        # use_mlock=True wins over spec.load_mode
+        cmd_mlock, _ = adapter.build_server_cmd(spec_none, profile, dispatch, res_mlock)
+        assert cmd_mlock[cmd_mlock.index("--load-mode") + 1] == "mmap+mlock"
+    finally:
+        ik_mod._BINARY_HELP_CACHE.pop(fake_new, None)
+        ik_mod._BINARY_HELP_CACHE.pop(fake_old, None)
